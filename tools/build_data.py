@@ -33,11 +33,14 @@ def validate_naming(config, cards_data):
     start_packs = {s["id"] for s in cards_data["series"] if s.get("startPack")}
     for card in cards_data["cards"]:
         named = bool(card.get("named"))
-        if named and order[card["rarity"]] < min_order:
+        in_start_pack = card.get("seriesId") in start_packs
+        # 네임드 → R 이상 규칙은 스타트 팩만 예외다.
+        if named and not in_start_pack and order[card["rarity"]] < min_order:
             raise SystemExit(f"명명 규칙 위반: {card['id']} 는 네임드 카드인데 등급이 {card['rarity']} 입니다(R 이상 필요).")
+        # N·C·UC 카드에는 고유 이름을 줄 수 없다(예외 없음).
         if card["rarity"] in no_name and named:
             raise SystemExit(f"명명 규칙 위반: {card['id']} 는 {card['rarity']} 카드라 고유 이름을 쓸 수 없습니다.")
-        if not named and card["rarity"] not in no_name and not card.get("seriesId") in start_packs:
+        if not named and card["rarity"] not in no_name and not in_start_pack:
             print(f"참고: {card['id']} 는 {card['rarity']} 카드이며 직함형 이름입니다. R 이상 네임드 카드만 고유 이름을 씁니다.")
 
 

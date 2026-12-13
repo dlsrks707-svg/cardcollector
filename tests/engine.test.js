@@ -76,7 +76,8 @@ test('데이터: 네임드 카드는 R 이상, N·C·UC 인물 카드는 고유 
   ok(startPacks.indexOf('tavern_of_beginnings') >= 0, '시작의 선술집은 스타트 팩으로 표시되어야 함');
   DATA.cards.forEach(function (c) {
     eq(typeof c.named, 'boolean', c.id + ' named 값 누락');
-    if (c.named) ok(order[c.rarity] >= minOrder, c.id + ' 네임드 카드는 R 이상이어야 함');
+    // 네임드 → R 이상 규칙은 스타트 팩(시작의 선술집)만 예외다.
+    if (c.named && startPacks.indexOf(c.seriesId) < 0) ok(order[c.rarity] >= minOrder, c.id + ' 네임드 카드는 R 이상이어야 함');
     if (noName.indexOf(c.rarity) >= 0) eq(c.named, false, c.id + ' N·C·UC 카드에는 고유 이름을 줄 수 없음');
   });
 });
