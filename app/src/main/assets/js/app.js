@@ -416,13 +416,13 @@
       '<div class="detail-top"><div class="detail-art card" data-rarity="' + c.rarity + '" data-star="' + star + '">' +
       '<div class="card-frame"><div class="card-art"><img src="' + c.art + '" alt="' + esc(c.name) + '"></div></div></div>' +
       '<div class="detail-info"><div class="detail-name">' + esc(owned ? c.name : '???') + '</div>' +
-      '<div class="detail-title">' + esc(c.title) + '</div>' +
+      '<div class="detail-title">' + esc(owned ? c.title : '아직 모르는 얼굴') + '</div>' +
       '<div class="detail-stars">' + stars(star) + '</div>' +
       '<span class="detail-chip">' + (r ? r.ko : c.rarity) + ' · ' + c.rarity + '</span>' +
-      '<span class="detail-chip">' + esc(race ? race.name : c.race) + '</span>' +
+      '<span class="detail-chip">' + esc(owned ? (race ? race.name : c.race) : '???') + '</span>' +
       '<span class="detail-chip">' + (owned ? '획득 ' + nf(entry.count) + '회' : '미보유') + '</span>' +
       '</div></div>' +
-      '<div class="detail-lore"><span class="race">' + esc(race ? race.name + '의 로어' : '로어') + '</span>' + esc(race ? race.lore : '') + '</div>' +
+      '<div class="detail-lore"><span class="race">' + esc(owned && race ? race.name + '의 로어' : '로어') + '</span>' + esc(owned && race ? race.lore : '아직 이 카드의 종족은 밝혀지지 않았다.') + '</div>' +
       '<div class="detail-lore"><span class="race">카드 이야기</span>' + esc(owned ? c.lore : '아직 대백과에 꽂히지 않은 카드다. 어느 팩에서 나올지 모른다.') + '</div>' +
       '<p class="detail-quote">“' + esc(c.quote) + '”</p>' +
       '<div class="detail-rows">' +
@@ -835,7 +835,7 @@
       showOffline();
     } else if (!state.tutorialDone) {
       showTutorial(0);
-    } else if (state.tutorialStep > 0 && state.tutorialStep < 4) {
+    } else if (state.tutorialDone && state.tutorialStep >= 0 && state.tutorialStep < 4) {
       showTutorial(state.tutorialStep);
     }
     save();

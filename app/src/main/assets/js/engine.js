@@ -127,7 +127,7 @@
       if (!state.stats.byRarity) state.stats.byRarity = {};
       state.points = isNum(state.points) ? Math.max(0, state.points) : 0;
       state.mileage = isNum(state.mileage) ? Math.max(0, state.mileage) : 0;
-      state.displayed = state.displayed.filter(function (id) { return !!cardById[id]; }).slice(0, 3);
+      state.displayed = state.displayed.filter(function (id) { return !!cardById[id] && !!state.collection[id]; }).slice(0, 3);
       Object.keys(state.collection).forEach(function (id) {
         var e = state.collection[id];
         if (!cardById[id] || !e || !isNum(e.count)) { delete state.collection[id]; return; }

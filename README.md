@@ -96,6 +96,8 @@ export GRADLE_USER_HOME=/workspace/.build/gradle-home
 | `aapt2 dump badging` | package/버전/minSdk/targetSdk 확인 |
 | `apksigner verify` | v2 서명 검증 통과 (debug key) |
 
+APK: 1,752,004 bytes · SHA-256 `d147d0429f1a0412ac10439f76d8af0833903fa92d1b49484cf3d5a157711f65`
+
 ## 6. 알려진 제약
 
 - 디버그 키로 서명된 APK입니다. 개인 설치에는 문제없지만 플레이 스토어 업로드에는 릴리스 키스토어로 다시 서명해야 합니다.
