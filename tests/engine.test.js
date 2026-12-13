@@ -55,13 +55,41 @@ test('데이터: 등급 8단계이고 확률 합이 100.00%', function () {
 
 test('데이터: 필수 7종 캐릭터가 모두 있다', function () {
   var names = DATA.cards.map(function (c) { return c.name; });
-  ['톰', '속임수 도박꾼', '술꾼 도끼전사', '허세 모험가', '소매치기', '투덜거리는 궁수', '무명 마법사'].forEach(function (n) {
+  ['톰', '속임수 도박꾼', '술꾼 도끼전사', '허세 모험가', '소매치기', '투덜거리는 궁수', '견습 마법사'].forEach(function (n) {
     ok(names.indexOf(n) >= 0, n + ' 카드 누락');
   });
   eq(DATA.cards.length, 7);
   var races = {};
   DATA.cards.forEach(function (c) { races[c.race] = true; });
   ['human', 'dwarf', 'monster', 'elf'].forEach(function (r) { ok(races[r], r + ' 종족 카드 없음'); });
+});
+
+test('데이터: 네임드 카드는 R 이상, N·C·UC 인물 카드는 고유 이름 없는 직함 카드', function () {
+  var naming = DATA.config.naming;
+  ok(naming && naming.namedMinRarity === 'R', 'config.json 에 명명 규칙이 있어야 함');
+  ok(CARDS_JSON.namingRule && CARDS_JSON.namingRule.indexOf('Rare(R)') > 0, 'cards.json 에 명명 규칙 설명이 있어야 함');
+  var order = {};
+  DATA.config.rarities.forEach(function (r) { order[r.id] = r.order; });
+  var minOrder = order[naming.namedMinRarity];
+  var noName = naming.noNameRarities;
+  var startPacks = DATA.series.filter(function (s) { return s.startPack; }).map(function (s) { return s.id; });
+  ok(startPacks.indexOf('tavern_of_beginnings') >= 0, '시작의 선술집은 스타트 팩으로 표시되어야 함');
+  DATA.cards.forEach(function (c) {
+    eq(typeof c.named, 'boolean', c.id + ' named 값 누락');
+    if (c.named) ok(order[c.rarity] >= minOrder, c.id + ' 네임드 카드는 R 이상이어야 함');
+    if (noName.indexOf(c.rarity) >= 0) eq(c.named, false, c.id + ' N·C·UC 카드에는 고유 이름을 줄 수 없음');
+  });
+});
+
+test('데이터: 견습 마법사 카드가 스타트 팩 EP 카드로 들어 있다', function () {
+  var mage = DATA.cards.filter(function (c) { return c.id === 'mage'; })[0];
+  ok(mage, 'mage 카드 누락');
+  eq(mage.name, '견습 마법사');
+  eq(mage.rarity, 'EP');
+  eq(mage.named, false);
+  eq(mage.art, 'cards/mage.webp');
+  ok(mage.lore.length > 20, '카드 로어가 견습 마법사에 맞게 들어 있어야 함');
+  ok(mage.quote.length > 4, '한 줄 대사 확인');
 });
 
 test('데이터: 카드마다 종족 로어·한 줄 대사·일러스트가 있고 파일이 존재한다', function () {

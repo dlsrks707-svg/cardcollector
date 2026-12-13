@@ -17,13 +17,40 @@ def read(name):
         return json.load(f)
 
 
+def validate_naming(config, cards_data):
+    """네임드 카드 명명 규칙을 검사합니다.
+
+    - 카드 이름이 고유 이름인 네임드 카드(named=true)는 R 이상이어야 합니다.
+    - N·C·UC 인물 카드에는 고유 이름을 주지 않고 일반 호칭·직함만 씁니다.
+    - 스타트 팩(series.startPack=true)은 예외입니다. (마스코트 '톰'은 L 네임드 카드)
+    """
+    naming = config.get("naming")
+    if not naming:
+        raise SystemExit("config.json 에 naming 규칙이 없습니다.")
+    order = {r["id"]: r["order"] for r in config["rarities"]}
+    min_order = order[naming["namedMinRarity"]]
+    no_name = set(naming["noNameRarities"])
+    start_packs = {s["id"] for s in cards_data["series"] if s.get("startPack")}
+    for card in cards_data["cards"]:
+        named = bool(card.get("named"))
+        if named and order[card["rarity"]] < min_order:
+            raise SystemExit(f"명명 규칙 위반: {card['id']} 는 네임드 카드인데 등급이 {card['rarity']} 입니다(R 이상 필요).")
+        if card["rarity"] in no_name and named:
+            raise SystemExit(f"명명 규칙 위반: {card['id']} 는 {card['rarity']} 카드라 고유 이름을 쓸 수 없습니다.")
+        if not named and card["rarity"] not in no_name and not card.get("seriesId") in start_packs:
+            print(f"참고: {card['id']} 는 {card['rarity']} 카드이며 직함형 이름입니다. R 이상 네임드 카드만 고유 이름을 씁니다.")
+
+
 def main():
+    config = read("config.json")
+    cards_data = read("cards.json")
+    validate_naming(config, cards_data)
     payload = {
-        "config": read("config.json"),
-        "races": read("cards.json")["races"],
-        "series": read("cards.json")["series"],
-        "futureSeries": read("cards.json")["futureSeries"],
-        "cards": read("cards.json")["cards"],
+        "config": config,
+        "races": cards_data["races"],
+        "series": cards_data["series"],
+        "futureSeries": cards_data["futureSeries"],
+        "cards": cards_data["cards"],
     }
     body = json.dumps(payload, ensure_ascii=False, indent=2)
     src = (

@@ -3,8 +3,8 @@
 중세 선술집을 무대로 **방치·수집**만으로 성장하는 안드로이드 카드 게임입니다.
 전투·덱 편성·패배가 없고, 팩을 열어 도감을 채우는 것 자체가 보상입니다.
 
-- 기획서: `downloads/중세선술집_카드수집게임_기획서_v1.2.md` (v1.2 확정 사양 기준)
-- 패키지: `com.dlsrks707.taverncard` · versionCode 1 / versionName 1.0.0
+- 기획서: `downloads/중세선술집_카드수집게임_기획서_v1.3.md` (v1.3 확정 사양 기준)
+- 패키지: `com.dlsrks707.taverncard` · versionCode 2 / versionName 1.0.1
 - SDK: compileSdk 34 / minSdk 24 / targetSdk 34 · 권한 없음(완전 오프라인)
 - APK: `apk/cardcollector.apk` (동일 파일: `apk/tavern-card-game.apk`)
 
@@ -20,12 +20,13 @@
 | 4 | 허세 모험가 | 인간 | C | "저 용? 내가 잡았지. …조금 작은 용이었어." |
 | 5 | 소매치기 | 몬스터(고블린) | N | "주머니가 가벼워 보이시네요. 제가 도와드릴까요?" |
 | 6 | 투덜거리는 궁수 | 엘프 | SR | "표적은 맞혔어. 기분은 안 맞았지만." |
-| 7 | 무명 마법사 | 인간 | EP | "이름은 아직 없습니다. 주문이 완성되면 지어야죠." |
+| 7 | 견습 마법사 | 인간 | EP | "주문 한 줄만 더 외우면… 그다음엔 이름을 지어 주시겠어요?" |
 
 - APK 탑재 일러스트: `app/src/main/assets/cards/*.webp` (640×960, 총 444KB)
 - 원본 PNG(1024×1536)와 생성 프롬프트: `art/raw/`(저장소 제외), `tools/art-prompts.md`
+- v1.0.1에서 `무명 마법사`를 **`견습 마법사`** 로 바꿨습니다(일러스트 `mage.webp` 그대로, 로어·대사 재작성). 기획서 v1.3의 카드 명명 규칙은 아래 3장 끝에 정리되어 있습니다.
 
-## 2. 구현된 기능 (기획서 v1.2)
+## 2. 구현된 기능 (기획서 v1.3)
 
 - **튜토리얼**: 첫 실행 시 톰이 확정 5장 팩을 건네고, 뽑기 → 도감 → 방치 포인트 → 상점/업그레이드를 4단계(30초 내외)로 안내한 뒤 자유 플레이. 건너뛰기 가능.
 - **하단 4탭**: 카드팩 · 도감 · 업그레이드 · 상점. 홈(선술집 탁자)은 상단 제목을 누르면 돌아옵니다.
@@ -42,15 +43,23 @@
 카드·시리즈·확률·업그레이드는 JSON만 고치면 됩니다. 코드 수정은 필요 없습니다.
 
 1. `app/src/main/assets/data/cards.json`
-   - `cards`에 카드 추가(`seriesId`, `race`, `rarity`, `art`, `lore`, `quote`)
-   - `series`에 시리즈 추가(`id`, `name`, `tier`, `master`)
+   - `cards`에 카드 추가(`seriesId`, `race`, `rarity`, `art`, `lore`, `quote`, `named`)
+   - `series`에 시리즈 추가(`id`, `name`, `tier`, `master`, 스타트 팩이면 `startPack: true`)
    - `futureSeries`의 해금 조건은 `unlock.series` + `rate`
-2. `app/src/main/assets/data/config.json` — 등급 확률표·경제 수치·업그레이드·업적·암시장 규칙
+2. `app/src/main/assets/data/config.json` — 등급 확률표·경제 수치·업그레이드·업적·암시장 규칙·카드 명명 규칙(`naming`)
 3. `python3 tools/build_data.py` — JSON을 앱이 읽는 `assets/js/data.js`로 묶음
 4. 테스트: `node tests/engine.test.js` (data.js와 JSON 원본 일치도 검사)
 
 시리즈에 카드가 추가되면 도감·상점·해금·암시장·마스터 보너스가 자동으로 따라갑니다.
 (현재 `futureSeries`의 다음 팩들은 카드 데이터가 아직 없어 "카드 준비 중"으로 표시됩니다.)
+
+### 네임드 카드 명명 규칙 (기획서 v1.3 채택)
+
+- **스타트 팩(시작의 선술집)을 제외한** 카드에서 **고유 이름을 가진 네임드 카드는 등급이 Rare(R) 이상**입니다.
+- **N·C·UC 인물 카드에는 고유 이름을 주지 않고 일반 호칭·직함만** 씁니다(예: 병사, 견습 마법사).
+- 일반 인물 카드의 구체 목록은 사용자가 추후 별도로 지정합니다.
+- 데이터 표기: `cards.json`의 `series.startPack`, 각 카드의 `named`(고유 이름 여부)와 `config.json`의 `naming`(기준 등급·직함 등급)으로 표현합니다.
+- 검증: `python3 tools/build_data.py`가 규칙 위반 시 빌드를 중단하고, `node tests/engine.test.js`가 같은 규칙을 확인합니다. 스타트 팩의 마스코트 '톰'(인간·L)은 고유 이름을 가진 예외 카드입니다.
 
 ## 4. 폴더 구조
 
@@ -87,16 +96,16 @@ export GRADLE_USER_HOME=/workspace/.build/gradle-home
 
 | 검증 | 결과 |
 | --- | --- |
-| 게임 로직 단위 테스트 (`tests/engine.test.js`) | 51 통과 |
+| 게임 로직 단위 테스트 (`tests/engine.test.js`) | 53 통과 (명명 규칙 검증 2건 포함) |
 | 화면(jsdom) 테스트 (`tests/ui.test.js`) | 18 통과 |
 | 장기 플레이 시뮬레이션 (`tests/play.test.js`) | 1 통과 (4,650장 뽑기) |
-| Robolectric (API 24/34, 화면·캐시·권한·assets) | 8 통과 |
+| Robolectric (API 24/34, 화면·캐시·권한·assets·버전) | 8 통과 |
 | `lintDebug` | 오류 0건 (경고 1건: WebViewApiAvailability 제안) |
 | `assembleDebug` | 성공 |
-| `aapt2 dump badging` | package/버전/minSdk/targetSdk 확인 |
+| `aapt2 dump badging` | package/버전(2 / 1.0.1)/minSdk/targetSdk 확인 |
 | `apksigner verify` | v2 서명 검증 통과 (debug key) |
 
-APK: 1,752,004 bytes · SHA-256 `d147d0429f1a0412ac10439f76d8af0833903fa92d1b49484cf3d5a157711f65`
+APK: 1,734,923 bytes · SHA-256 `49a4b9622f5b5c9a9fe798ee86b184a6e30db0cdb1c21b7657cf34b4635caf99`
 
 ## 6. 알려진 제약
 

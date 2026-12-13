@@ -1,6 +1,11 @@
 {
   "version": 1,
   "gameTitle": "시작의 선술집",
+  "naming": {
+    "namedMinRarity": "R",
+    "noNameRarities": ["N", "C", "UC"],
+    "note": "스타트 팩(series.startPack=true)을 제외한 네임드 카드(card.named=true)는 R 이상이다. N·C·UC 인물 카드에는 고유 이름을 주지 않고 일반 호칭·직함만 쓴다(예: 병사, 견습 마법사). 일반 인물 카드의 구체 목록은 사용자가 추후 지정한다. tools/build_data.py와 tests/engine.test.js가 이 값으로 검증한다."
+  },
   "economy": {
     "basePointsPerSecond": 2.0,
     "tickMs": 1000,
