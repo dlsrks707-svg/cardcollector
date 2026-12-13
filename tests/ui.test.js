@@ -75,13 +75,83 @@ test('첫 실행: 튜토리얼이 뜨고 시작 포인트가 보인다', functio
   close(x);
 });
 
-test('홈: 진열 자리 3개·종족 특성 4줄·금장 자리', function () {
+test('홈: 진열 자리 3개·종족 특성 5줄·금장 자리', function () {
   var x = boot();
   eq(x.d.querySelectorAll('#displayRow .slot').length, 3);
-  eq(x.d.querySelectorAll('#traitList .trait-row').length, 4);
+  eq(x.d.querySelectorAll('#traitList .trait-row').length, 5);
   ok(x.d.querySelectorAll('#sealRow .seal').length >= 1);
   ok(text(x.w, '#homeRate').indexOf('/ 초') >= 0);
   close(x);
+});
+
+function saveWithMountain(w) {
+  var st = saved(w);
+  st.tutorialDone = true;
+  st.tutorialStep = -1;
+  st.points = 100000;
+  st.unlockedSeries.push('mountain_village');
+  return JSON.stringify(st);
+}
+
+test('홈: 잠긴 산골마을은 이름을 흘리지 않고, 해금하면 시리즈 특성 줄이 보인다', function () {
+  var x = boot();
+  click(x.w, '[data-action="tut-skip"]');
+  ok(text(x.w, '#sealRow').indexOf('산골마을') < 0, '해금 전 금장 인장에 이름이 없어야 함');
+  ok(text(x.w, '#traitList').indexOf('산골마을') < 0, '해금 전 특성 목록에 이름이 없어야 함');
+  close(x);
+
+  var y = boot();
+  click(y.w, '[data-action="tut-skip"]');
+  var x2 = boot(saveWithMountain(y.w));
+  click(x2.w, '[data-action="tab"][data-tab="home"]');
+  ok(text(x2.w, '#traitList').indexOf('산골마을 · 산골의 평온') >= 0, '시리즈 특성 줄');
+  eq(x2.d.querySelectorAll('#traitList .trait-row').length, 6);
+  ok(text(x2.w, '#sealRow').indexOf('산골마을') >= 0, '해금 후 금장 인장에 이름');
+  close(x2);
+  close(y);
+});
+
+test('카드팩: 해금한 산골마을 팩을 골라 열고, 신화(M)는 나오지 않는다', function () {
+  var y = boot();
+  click(y.w, '[data-action="tut-skip"]');
+  var x = boot(saveWithMountain(y.w));
+  click(x.w, '[data-action="tab"][data-tab="packs"]');
+  eq(x.d.querySelectorAll('#packSeries .bookmark').length, 2, '해금한 팩 책갈피 2개');
+  var pick = x.d.querySelector('[data-action="pack-series"][data-id="mountain_village"]');
+  ok(pick, '산골마을 책갈피');
+  pick.dispatchEvent(new x.w.MouseEvent('click', { bubbles: true }));
+  ok(x.d.querySelector('.pack-hero').textContent.indexOf('산골마을') >= 0, '팩 화면이 산골마을로 바뀐다');
+  ok(x.d.querySelector('.pack-hero').textContent.indexOf('티어 1') >= 0);
+  click(x.w, '[data-action="open-pack"][data-multi="0"]');
+  eq(x.d.querySelectorAll('.reveal-card').length, 5);
+  click(x.w, '[data-action="reveal-skip"]');
+  click(x.w, '[data-action="reveal-done"]');
+  var st = saved(x.w);
+  var ids = Object.keys(st.collection);
+  ok(ids.length > 0);
+  var DATA = x.w.TAVERN_DATA;
+  ids.forEach(function (id) {
+    var c = DATA.cards.filter(function (cc) { return cc.id === id; })[0];
+    eq(c.seriesId, 'mountain_village', id + ' 은 산골마을 카드');
+    ok(c.rarity !== 'M', 'M 카드 없음');
+  });
+  ok(x.d.querySelector('#brandSub').textContent.indexOf('v1.0.2') >= 0, '버전 배지 v1.0.2');
+  close(x);
+  close(y);
+});
+
+test('도감: 산골마을 25종 책갈피와 시리즈 특성 문구', function () {
+  var y = boot();
+  click(y.w, '[data-action="tut-skip"]');
+  var x = boot(saveWithMountain(y.w));
+  click(x.w, '[data-action="tab"][data-tab="codex"]');
+  var mark = x.d.querySelector('[data-action="codex-series"][data-id="mountain_village"]');
+  ok(mark, '산골마을 책갈피');
+  mark.dispatchEvent(new x.w.MouseEvent('click', { bubbles: true }));
+  eq(x.d.querySelectorAll('.grid-cards .card').length, 25);
+  ok(x.d.querySelector('.codex-trait').textContent.indexOf('산골의 평온') >= 0);
+  close(x);
+  close(y);
 });
 
 test('튜토리얼: 확정 5장 개봉 → 도감 → 홈 → 상점 → 자유 플레이', function () {

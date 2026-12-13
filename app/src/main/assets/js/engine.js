@@ -204,6 +204,42 @@
 
     function raceInfo(raceId) { return races[raceId] || null; }
 
+    // 시리즈 특성(최소 특성 원칙): 시리즈 단위 특성 1개. 지금은 '산골마을 · 산골의 평온' 하나뿐이다.
+    function seriesRaw(state, seriesId) {
+      var sum = 0;
+      Object.keys(state.collection).forEach(function (id) {
+        var c = cardById[id];
+        if (!c || c.seriesId !== seriesId) return;
+        var r = rarityById[c.rarity];
+        if (!r) return;
+        var star = state.collection[id].star || 1;
+        sum += r.points * (econ.starMultipliers[star - 1] || 1);
+      });
+      return sum;
+    }
+
+    function seriesTraitValue(state, seriesId) {
+      var s = seriesById[seriesId];
+      if (!s || !s.trait || !isNum(s.trait.perPoint)) return 0;
+      return seriesRaw(state, seriesId) * s.trait.perPoint;
+    }
+
+    // 화면에 보여 줄 시리즈 특성(해금한 시리즈만 노출해 잠금 팩 이름을 미리 흘리지 않는다).
+    function seriesTraitSummary(state) {
+      return series.filter(function (s) {
+        return s.trait && state.unlockedSeries.indexOf(s.id) >= 0;
+      }).map(function (s) {
+        var val = seriesTraitValue(state, s.id);
+        var unit = s.trait.unit || '';
+        var shown = unit === '%' ? val.toFixed(2) + '%' : '+' + val.toFixed(2) + (unit ? ' ' + unit : '');
+        return {
+          seriesId: s.id, seriesName: s.name,
+          trait: s.trait.name, text: s.trait.text,
+          value: val, shown: shown, owned: seriesRaw(state, s.id) > 0
+        };
+      });
+    }
+
     // 화면에 보여 줄 특성 문장 (시리즈당 특성 1개 원칙)
     function traitSummary(state) {
       return Object.keys(races).map(function (id) {
@@ -224,6 +260,10 @@
       var host = upgradeById.host;
       if (host) rate += host.perLevel * upgradeLevel(state, 'host');
       rate += raceValue(state, 'human'); // 인간: 기본 포인트
+      // 시리즈 특성: '산골의 평온'처럼 시리즈 전체가 기본 적립량을 올리는 단일 수치
+      series.forEach(function (s) {
+        if (s.trait) rate += seriesTraitValue(state, s.id);
+      });
       var demonMult = 1; // 마족: 포인트 배율 (해당 종족 카드 추가 시 자동 적용)
       if (races.demon) {
         var demon = raceValue(state, 'demon');
@@ -353,9 +393,20 @@
       });
     }
 
-    function rollRarity(state, o) {
+    // 그 시리즈에 실제 카드가 있는 등급만 남긴다(없는 등급은 확률 0).
+    // 예: '산골마을'에는 신화(M)가 없으므로 M 0.05%를 빼고 N~L 로 합계 100%가 되게 재정규화된다.
+    function rarityWeightsFor(state, seriesId, o) {
       var w = rarityWeights(state, o);
+      if (!seriesId) return w;
+      var present = raritiesInSeries(seriesId);
+      return w.map(function (weight, i) { return present[rarities[i].id] ? weight : 0; });
+    }
+
+    function rollRarity(state, o) {
+      var opts = o || {};
+      var w = rarityWeightsFor(state, opts.seriesId, opts);
       var total = w.reduce(function (a, b) { return a + b; }, 0);
+      if (!(total > 0)) return rarities[0].id;
       var roll = rnd() * total;
       var acc = 0;
       for (var i = 0; i < w.length; i++) {
@@ -443,7 +494,7 @@
       var results = [];
       for (var p = 0; p < packs; p++) {
         for (var i = 0; i < econ.packSize; i++) {
-          var rarityId = rollRarity(state, { multi: multi });
+          var rarityId = rollRarity(state, { multi: multi, seriesId: sid });
           var card = cardForRarity(sid, rarityId);
           if (!card) continue;
           results.push(grantCard(state, card, multi));
@@ -515,8 +566,17 @@
       return Math.max(0, econ.dailyFreePacks - state.daily.freePacksUsed);
     }
 
+    // 수인 '일일 보상': 하루 1회 무료 팩의 카드 수가 늘어난다(단일 수치).
+    function dailyPackBonus(state) {
+      if (!races.beastfolk || !races.beastfolk.trait) return 0;
+      // raceValue 는 이미 perPoint 가 곱해진 '장' 단위 값이다.
+      var v = raceValue(state, 'beastfolk');
+      if (v <= 0) return 0;
+      return Math.round(v);
+    }
+
     function dailyPackSize(state) {
-      return econ.packSize;
+      return econ.packSize + dailyPackBonus(state);
     }
 
     function openDailyPack(state, seriesId, now) {
@@ -526,8 +586,9 @@
       if (!cardsOfSeries(sid).length) return { ok: false, reason: 'no-cards' };
       state.daily.freePacksUsed += 1;
       var results = [];
-      for (var i = 0; i < econ.packSize; i++) {
-        var rarityId = rollRarity(state, { multi: false });
+      var size = dailyPackSize(state);
+      for (var i = 0; i < size; i++) {
+        var rarityId = rollRarity(state, { multi: false, seriesId: sid });
         var card = cardForRarity(sid, rarityId);
         if (card) results.push(grantCard(state, card, false));
       }
@@ -836,9 +897,11 @@
       pointsPerSecond: pointsPerSecond, offlinePreview: offlinePreview, offlineMaxHours: offlineMaxHours,
       settleOffline: settleOffline, claimOffline: claimOffline, tick: tick,
       raceValue: raceValue, raceRaw: raceRaw, traitSummary: traitSummary, raceInfo: raceInfo,
-      rarityWeights: rarityWeights, rollRarity: rollRarity, cardForRarity: cardForRarity,
+      seriesRaw: seriesRaw, seriesTraitValue: seriesTraitValue, seriesTraitSummary: seriesTraitSummary,
+      rarityWeights: rarityWeights, rarityWeightsFor: rarityWeightsFor, rollRarity: rollRarity, cardForRarity: cardForRarity,
       packPrice: packPrice, costDiscount: costDiscount, openPack: openPack, openTutorialPack: openTutorialPack,
       openDailyPack: openDailyPack, dailyInfo: dailyInfo, freePacksLeft: freePacksLeft,
+      dailyPackSize: dailyPackSize, dailyPackBonus: dailyPackBonus,
       starCost: starCost, starMul: starMul, upgradeStar: upgradeStar,
       upgradeCostOf: upgradeCostOf, buyUpgrade: buyUpgrade, upgradeLevel: upgradeLevel,
       seriesStats: seriesStats, checkMaster: checkMaster, masterList: masterList, encyclopediaMultiplier: encyclopediaMultiplier,

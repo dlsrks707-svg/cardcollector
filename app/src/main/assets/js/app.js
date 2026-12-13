@@ -10,7 +10,7 @@
   if (!DATA) return;
   var E = window.TavernEngine.createEngine(DATA);
   var SAVE_KEY = DATA.config.saveKey || 'tavern.save.v1';
-  var APP_VERSION = '1.0.1';
+  var APP_VERSION = '1.0.2';
 
   var $ = function (sel) { return document.querySelector(sel); };
   var modalRoot = $('#modalRoot');
@@ -144,13 +144,19 @@
       '<div class="stat"><b>' + nf(state.stats.packsOpened) + '</b><span>개봉한 팩</span></div>' +
       '<div class="stat"><b>' + Math.round(maxRate * 100) + '%</b><span>최고 수집률</span></div>';
 
-    $('#traitList').innerHTML = E.traitSummary(state).map(function (t) {
+    var traitRows = E.traitSummary(state).map(function (t) {
       return '<div class="trait-row' + (t.owned ? '' : ' off') + '">' +
         '<span class="tn">' + esc(t.name) + ' · ' + esc(t.trait) + '</span>' +
         '<span class="tv">' + esc(t.shown) + '</span></div>';
-    }).join('');
+    });
+    E.seriesTraitSummary(state).forEach(function (t) {
+      traitRows.push('<div class="trait-row series' + (t.owned ? '' : ' off') + '">' +
+        '<span class="tn">' + esc(t.seriesName) + ' · ' + esc(t.trait) + '</span>' +
+        '<span class="tv">' + esc(t.shown) + '</span></div>');
+    });
+    $('#traitList').innerHTML = traitRows.join('');
 
-    var seals = E.allSeries().map(function (s) {
+    var seals = state.unlockedSeries.map(function (id) { return E.getSeries(id); }).filter(Boolean).map(function (s) {
       var m = state.master[s.id];
       if (m) return '<div class="seal">' + esc(m.title) + '<br>완성</div>';
       return '<div class="seal empty">' + esc(s.name) + '<br>미완성</div>';
@@ -184,8 +190,14 @@
 
   /* 카드팩 */
   function renderPacks() {
+    var unlocked = state.unlockedSeries.map(function (id) { return E.getSeries(id); }).filter(Boolean);
+    if (state.unlockedSeries.indexOf(ui.series) < 0) ui.series = state.unlockedSeries[0];
     var sid = ui.series || state.unlockedSeries[0];
     var s = E.getSeries(sid);
+    $('#packSeries').innerHTML = unlocked.map(function (u) {
+      return '<button class="bookmark' + (u.id === sid ? ' active' : '') + '" data-action="pack-series" data-id="' + u.id + '">' +
+        (state.master[u.id] ? '<span class="gold-dot">❖</span> ' : '') + esc(u.name) + '</button>';
+    }).join('');
     var price1 = E.packPrice(state, false);
     var price10 = E.packPrice(state, true);
     var candleLv = E.upgradeLevel(state, 'candle');
@@ -206,9 +218,11 @@
     ) : '<div class="panel empty-note">해금된 팩이 아직 없다.</div>';
 
     var d = E.dailyInfo(state, Date.now());
+    var dailySize = E.dailyPackSize(state);
+    var beastBonus = E.dailyPackBonus(state);
     $('#dailyPill').textContent = d.freePacksLeft > 0 ? '오늘 ' + d.freePacksLeft + '회 남음' : '내일 다시';
     $('#dailyText').textContent = d.freePacksLeft > 0
-      ? '하루 한 번, 무료로 기본 팩(5장)을 받는다.'
+      ? '하루 한 번, 무료로 ' + dailySize + '장 팩을 받는다.' + (beastBonus > 0 ? ' (수인 일일 보상 +' + beastBonus + '장)' : '')
       : '오늘 몫은 다 받았다. 내일 다시 찾아오게.';
     $('#dailyBtn').disabled = d.freePacksLeft <= 0;
 
@@ -261,6 +275,7 @@
       '<div class="codex-title"><h3>' + esc(s.name) + '</h3>' +
       (st.mastered ? '<span class="pill">❖ 완성</span>' : '<span class="pill">' + st.owned + '/' + st.total + '</span>') + '</div>' +
       '<p class="codex-desc">' + esc(s.description || '') + '</p>' +
+      (s.trait ? '<p class="codex-trait">시리즈 특성 · ' + esc(s.trait.name) + ' — ' + esc(s.trait.text) + ' (' + (E.seriesTraitValue(state, sid) > 0 ? '+' + E.seriesTraitValue(state, sid).toFixed(2) + ' ' + esc(s.trait.unit || '') : '미수집') + ')</p>' : '') +
       '<div class="progress"><i style="width:' + Math.round(st.rate * 100) + '%"></i></div>' +
       '<div class="progress-label"><span>수집률 ' + Math.round(st.rate * 100) + '%</span><span>' + st.owned + ' / ' + st.total + '</span></div>' +
       '<div class="master-preview">' +
@@ -688,6 +703,10 @@
       case 'codex-series':
         ui.codexSeries = id;
         renderCodex();
+        break;
+      case 'pack-series':
+        ui.series = id;
+        renderPacks();
         break;
       case 'locked-hint':
         showLockedHint(id);

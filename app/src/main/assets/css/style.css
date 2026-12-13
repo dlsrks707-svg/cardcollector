@@ -263,6 +263,8 @@ h1, h2, h3, p { margin: 0; }
 .trait-row .tn { color: #b99a72; }
 .trait-row .tv { color: #ffd991; font-variant-numeric: tabular-nums; }
 .trait-row.off { opacity: .42; }
+.trait-row.series { margin-top: 2px; padding-top: 5px; border-top: 1px dashed rgba(160, 120, 70, .35); }
+.trait-row.series .tn { color: #d9b071; }
 
 .seal-row { display: flex; gap: 10px; flex-wrap: wrap; }
 .seal {
@@ -368,6 +370,8 @@ h1, h2, h3, p { margin: 0; }
 .codex-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .codex-title h3 { font-family: "Noto Serif KR", serif; font-size: 17px; color: #ffe2ab; }
 .codex-desc { font-size: 11px; color: #bda27f; margin-top: 4px; }
+.codex-trait { font-size: 11px; color: #ffd991; margin-top: 6px; }
+#packSeries { margin-bottom: 8px; }
 .progress { height: 8px; border-radius: 5px; background: rgba(0, 0, 0, .4); margin-top: 9px; overflow: hidden; border: 1px solid #4a3018; }
 .progress i { display: block; height: 100%; background: linear-gradient(90deg, #8f6420, #f4d489); box-shadow: 0 0 10px rgba(255, 200, 90, .3); }
 .progress-label { display: flex; justify-content: space-between; font-size: 11px; color: #d9c09a; margin-top: 5px; }

@@ -63,14 +63,14 @@ class MainActivityLaunchTest {
         assertTrue(Build.VERSION.SDK_INT >= 24)
     }
 
-    /** APK 버전이 1.0.1 인지 (사용자가 설치한 버전을 확인할 수 있는 값) */
+    /** APK 버전이 1.0.2 인지 (사용자가 설치한 버전을 확인할 수 있는 값) */
     @Test
-    fun versionNameIsOneZeroOne() {
+    fun versionNameIsOneZeroTwo() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val activity = controller.get()
         val info = activity.packageManager.getPackageInfo(activity.packageName, 0)
-        assertEquals("1.0.1", info.versionName)
-        assertEquals(2, info.versionCode)
+        assertEquals("1.0.2", info.versionName)
+        assertEquals(3, info.versionCode)
         controller.pause().resume().stop().destroy()
     }
 
@@ -129,8 +129,11 @@ class MainActivityLaunchTest {
         val engine = assets.open("js/engine.js").bufferedReader().use { it.readText() }
         assertTrue("게임 엔진이 있어야 합니다", engine.contains("createEngine"))
 
+        assertTrue("산골마을 카드가 데이터에 있어야 합니다", data.contains("mountain_village"))
+        assertTrue("산골마을 시리즈 특성이 있어야 합니다", data.contains("산골의 평온"))
+
         val cards = assets.list("cards") ?: emptyArray()
-        assertEquals("카드 일러스트 7장이 있어야 합니다", 7, cards.size)
+        assertEquals("카드 일러스트 32장이 있어야 합니다", 32, cards.size)
 
         controller.pause().resume().stop().destroy()
     }

@@ -53,15 +53,50 @@ test('데이터: 등급 8단계이고 확률 합이 100.00%', function () {
   eq(ps, '45,28,15,7,3.2,1.3,0.45,0.05');
 });
 
-test('데이터: 필수 7종 캐릭터가 모두 있다', function () {
+test('데이터: 시작의 선술집 7종 캐릭터가 모두 있다', function () {
   var names = DATA.cards.map(function (c) { return c.name; });
   ['톰', '속임수 도박꾼', '술꾼 도끼전사', '허세 모험가', '소매치기', '투덜거리는 궁수', '견습 마법사'].forEach(function (n) {
     ok(names.indexOf(n) >= 0, n + ' 카드 누락');
   });
-  eq(DATA.cards.length, 7);
+  eq(DATA.cards.filter(function (c) { return c.seriesId === 'tavern_of_beginnings'; }).length, 7);
+  eq(DATA.cards.length, 32);
   var races = {};
   DATA.cards.forEach(function (c) { races[c.race] = true; });
-  ['human', 'dwarf', 'monster', 'elf'].forEach(function (r) { ok(races[r], r + ' 종족 카드 없음'); });
+  ['human', 'dwarf', 'monster', 'elf', 'beastfolk'].forEach(function (r) { ok(races[r], r + ' 종족 카드 없음'); });
+});
+
+test('데이터: 산골마을 25종 — 등급 구성·시리즈 특성·명명 규칙', function () {
+  var s = DATA.series.filter(function (x) { return x.id === 'mountain_village'; })[0];
+  ok(s, '산골마을 시리즈 누락');
+  eq(s.name, '산골마을');
+  eq(s.startPack, false);
+  eq(s.open, false);
+  eq(s.master.title, '산골마을의 은인');
+  ok(s.trait && s.trait.name === '산골의 평온', '시리즈 특성 1개(산골의 평온)');
+  ok(s.trait.text.indexOf('기본 방치 포인트') >= 0);
+  ok(typeof s.trait.perPoint === 'number');
+  var f = DATA.futureSeries.filter(function (x) { return x.id === 'mountain_village'; })[0];
+  ok(f, '미확인 카드팩 목록에 산골마을이 있어야 함');
+  eq(f.unlock.series, 'tavern_of_beginnings');
+  eq(f.unlock.rate, 0.5);
+  ok(f.costMileage > 0);
+
+  var cards = DATA.cards.filter(function (c) { return c.seriesId === 'mountain_village'; });
+  eq(cards.length, 25);
+  var want = { N: 7, C: 6, UC: 5, R: 3, SR: 2, EP: 1, L: 1 };
+  var got = {};
+  cards.forEach(function (c) { got[c.rarity] = (got[c.rarity] || 0) + 1; });
+  eq(JSON.stringify(got), JSON.stringify(want));
+  eq(!!got.M, false, '산골마을에는 신화(M) 카드가 없다');
+  cards.forEach(function (c) {
+    if (['N', 'C', 'UC'].indexOf(c.rarity) >= 0) eq(c.named, false, c.id + ' N·C·UC 는 named:false');
+    else eq(c.named, true, c.id + ' R 이상은 named:true');
+  });
+  var names = cards.map(function (c) { return c.name; });
+  ['산골 나무꾼', '도토리 줍는 수인 아이', "마을 촌장 '고드윈'", "은거 대장장이 '하건'", "안개 골짜기 사수 '미라엘'"].forEach(function (n) {
+    ok(names.indexOf(n) >= 0, n + ' 카드 누락');
+  });
+  ok(DATA.races.beastfolk && DATA.races.beastfolk.trait, '수인 종족 특성 누락');
 });
 
 test('데이터: 네임드 카드는 R 이상, N·C·UC 인물 카드는 고유 이름 없는 직함 카드', function () {
@@ -459,7 +494,8 @@ test('도감: 시리즈 수집률과 완성 판정', function () {
 
 test('도감: 100% 완성 시 영구 마스터 보너스가 3갈래로 붙는다', function () {
   var f = fresh();
-  DATA.cards.forEach(function (c) { f.state.collection[c.id] = { count: 1, star: 1 }; });
+  DATA.cards.filter(function (c) { return c.seriesId === 'tavern_of_beginnings'; })
+    .forEach(function (c) { f.state.collection[c.id] = { count: 1, star: 1 }; });
   var humanBefore = f.engine.raceValue(f.state, 'human');
   var granted = f.engine.checkMaster(f.state, NOW);
   eq(granted.length, 1);
@@ -639,7 +675,115 @@ test('상점: 미확인 카드팩은 조건·마일리지·카드 데이터가 �
   eq(open.cards[0].id, 'orc');
 });
 
-/* ---------- 9. 저장 ---------- */
+/* ---------- 9. 산골마을 (신규 시리즈) ---------- */
+
+test('확률: 신화가 없는 팩은 빠진 등급을 빼고 100%로 재정규화된다', function () {
+  var engine = E.createEngine(DATA, { rnd: E.mulberry32(818), now: function () { return NOW; } });
+  var st = engine.defaultState(NOW);
+  var N = 200000, counts = {}, mythic = 0;
+  for (var i = 0; i < N; i++) {
+    var id = engine.rollRarity(st, { multi: false, seriesId: 'mountain_village' });
+    counts[id] = (counts[id] || 0) + 1;
+    if (id === 'M') mythic += 1;
+  }
+  eq(mythic, 0, '산골마을 팩에서 신화가 나오면 안 된다');
+  var shares = {};
+  Object.keys(counts).forEach(function (k) { shares[k] = counts[k] / N * 100; });
+  var sum = Object.keys(shares).reduce(function (a, k) { return a + shares[k]; }, 0);
+  near(sum, 100, 0.001, '존재하는 등급의 확률 합이 100%');
+  var denom = 100 - 0.05;
+  near(shares.N, 45 / denom * 100, 0.6, 'N 재정규화');
+  near(shares.L, 0.45 / denom * 100, 0.06, 'L 재정규화');
+  eq(!!shares.EP, true, 'EP 도 나온다');
+  // 같은 확률표라도 시리즈를 지정하지 않으면 M 이 (아주 드물게) 나온다.
+  var mythicAny = 0;
+  for (var j = 0; j < 200000; j++) if (engine.rollRarity(st, { multi: false }) === 'M') mythicAny += 1;
+  ok(mythicAny > 0, '시리즈 미지정 시 기본 확률표에는 M 이 남아 있다');
+});
+
+test('카드팩: 산골마을 팩은 N~L 카드만 나오고 M 카드가 없다', function () {
+  var data = clone(DATA);
+  var engine = E.createEngine(data, { rnd: E.mulberry32(97), now: function () { return NOW; } });
+  var st = engine.defaultState(NOW);
+  st.unlockedSeries.push('mountain_village');
+  st.points = 1e9;
+  var r = engine.openPack(st, 'mountain_village', { multi: true });
+  eq(r.ok, true);
+  eq(r.cards.length, 50);
+  var s = {};
+  r.cards.forEach(function (c) {
+    var card = engine.getCard(c.id);
+    eq(card.seriesId, 'mountain_village', c.id + ' 은 산골마을 카드');
+    eq(c.rarity === 'M', false, 'M 카드 없음');
+    s[c.rarity] = true;
+  });
+  ok(Object.keys(s).length >= 3, '여러 등급이 나온다');
+});
+
+test('해금: 시작의 선술집 50%를 모으면 산골마을을 마일리지로 해금한다', function () {
+  var f = fresh();
+  ['goblin', 'elf', 'tom', 'mage'].forEach(function (id) { f.state.collection[id] = { count: 1, star: 1 }; });
+  eq(f.engine.futureStatus(f.state, DATA.futureSeries.filter(function (x) { return x.id === 'mountain_village'; })[0]).conditionMet, true);
+  var need = DATA.futureSeries.filter(function (x) { return x.id === 'mountain_village'; })[0].costMileage;
+  f.state.mileage = need - 1;
+  eq(f.engine.unlockSeries(f.state, 'mountain_village').reason, 'mileage');
+  f.state.mileage = need;
+  var u = f.engine.unlockSeries(f.state, 'mountain_village');
+  eq(u.ok, true);
+  eq(f.state.mileage, 0);
+  ok(f.state.unlockedSeries.indexOf('mountain_village') >= 0);
+  var st = f.engine.seriesStats(f.state, 'mountain_village');
+  eq(st.total, 25);
+  eq(st.owned, 0);
+  f.state.points = 1e9;
+  eq(f.engine.openPack(f.state, 'mountain_village', {}).ok, true);
+});
+
+test('시리즈 특성: 산골의 평온이 기본 방치 적립량을 올린다', function () {
+  var f = fresh();
+  eq(f.engine.seriesTraitSummary(f.state).length, 0, '해금 전에는 시리즈 특성이 보이지 않는다');
+  eq(f.engine.pointsPerSecond(f.state), 2.0);
+  f.state.unlockedSeries.push('mountain_village');
+  var sum = f.engine.seriesTraitSummary(f.state);
+  eq(sum.length, 1);
+  eq(sum[0].trait, '산골의 평온');
+  eq(sum[0].owned, false);
+  near(sum[0].value, 0, 1e-12);
+  own(f.engine, f.state, 'slime'); // 몬스터 N 5pt → 0.015 (인간 기본 포인트와 겹치지 않는 카드)
+  var per = DATA.series.filter(function (s) { return s.id === 'mountain_village'; })[0].trait.perPoint;
+  near(f.engine.seriesTraitValue(f.state, 'mountain_village'), 5 * per, 1e-12);
+  near(f.engine.pointsPerSecond(f.state), 2.0 + 5 * per, 1e-12, '기본 적립량에 더해진다');
+  f.state.collection.slime.star = 5; // ×2.5
+  near(f.engine.seriesTraitValue(f.state, 'mountain_village'), 5 * 2.5 * per, 1e-12);
+});
+
+test('수인 일일 보상: 무료 팩에서 받는 카드 수가 늘어난다', function () {
+  var f = fresh();
+  eq(f.engine.dailyPackSize(f.state), 5);
+  own(f.engine, f.state, 'acorn_kid');   // C 10pt
+  own(f.engine, f.state, 'forest_hunter'); // UC 20pt → 30 × 0.03 = 0.9 → 1
+  eq(f.engine.dailyPackBonus(f.state), 1);
+  eq(f.engine.dailyPackSize(f.state), 6);
+  var r = f.engine.openDailyPack(f.state, 'tavern_of_beginnings', NOW);
+  eq(r.ok, true);
+  eq(r.cards.length, 6);
+});
+
+test('도감: 산골마을 100% 완성 시 칭호 산골마을의 은인이 붙는다', function () {
+  var f = fresh();
+  f.state.unlockedSeries.push('mountain_village');
+  DATA.cards.filter(function (c) { return c.seriesId === 'mountain_village'; })
+    .forEach(function (c) { f.state.collection[c.id] = { count: 1, star: 1 }; });
+  var granted = f.engine.checkMaster(f.state, NOW);
+  var m = granted.filter(function (g) { return g.seriesId === 'mountain_village'; })[0];
+  ok(m, '산골마을 마스터 지급');
+  eq(m.title, '산골마을의 은인');
+  ok(m.races.indexOf('beastfolk') >= 0);
+  eq(f.engine.seriesStats(f.state, 'mountain_village').complete, true);
+  near(f.engine.encyclopediaMultiplier(f.state), 1.1, 1e-9);
+});
+
+/* ---------- 10. 저장 ---------- */
 
 test('저장: 저장 후 그대로 복원된다', function () {
   var f = fresh({ seed: 41 });
