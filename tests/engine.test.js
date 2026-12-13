@@ -59,7 +59,7 @@ test('데이터: 시작의 선술집 7종 캐릭터가 모두 있다', function 
     ok(names.indexOf(n) >= 0, n + ' 카드 누락');
   });
   eq(DATA.cards.filter(function (c) { return c.seriesId === 'tavern_of_beginnings'; }).length, 7);
-  eq(DATA.cards.length, 32);
+  eq(DATA.cards.length, 57);
   var races = {};
   DATA.cards.forEach(function (c) { races[c.race] = true; });
   ['human', 'dwarf', 'monster', 'elf', 'beastfolk'].forEach(function (r) { ok(races[r], r + ' 종족 카드 없음'); });
@@ -97,6 +97,42 @@ test('데이터: 산골마을 25종 — 등급 구성·시리즈 특성·명명 
     ok(names.indexOf(n) >= 0, n + ' 카드 누락');
   });
   ok(DATA.races.beastfolk && DATA.races.beastfolk.trait, '수인 종족 특성 누락');
+});
+
+test('데이터: 어두운 깊은 숲 25종 — 등급 구성·시리즈 특성·해금 조건·명명 규칙', function () {
+  var s = DATA.series.filter(function (x) { return x.id === 'dark_forest'; })[0];
+  ok(s, '어두운 깊은 숲 시리즈 누락');
+  eq(s.name, '어두운 깊은 숲');
+  eq(s.tier, 2);
+  eq(s.startPack, false);
+  eq(s.open, false);
+  eq(s.master.title, '어두운 숲의 정복자');
+  ok(s.trait && s.trait.name === '깊은 숲의 기운', '시리즈 특성 1개(깊은 숲의 기운)');
+  ok(s.trait.text.indexOf('기본 방치 포인트') >= 0);
+  ok(typeof s.trait.perPoint === 'number' && s.trait.perPoint > 0);
+  var f = DATA.futureSeries.filter(function (x) { return x.id === 'dark_forest'; })[0];
+  ok(f, '미확인 카드팩 목록에 어두운 깊은 숲이 있어야 함');
+  eq(f.tier, 2);
+  eq(f.unlock.series, 'mountain_village');
+  eq(f.unlock.rate, 0.5);
+  eq(f.costMileage, 2400);
+
+  var cards = DATA.cards.filter(function (c) { return c.seriesId === 'dark_forest'; });
+  eq(cards.length, 25);
+  var want = { N: 7, C: 6, UC: 5, R: 3, SR: 2, EP: 1, L: 1 };
+  var got = {};
+  cards.forEach(function (c) { got[c.rarity] = (got[c.rarity] || 0) + 1; });
+  eq(JSON.stringify(got), JSON.stringify(want));
+  eq(!!got.M, false, '어두운 깊은 숲에는 신화(M) 카드가 없다');
+  cards.forEach(function (c) {
+    if (['N', 'C', 'UC'].indexOf(c.rarity) >= 0) eq(c.named, false, c.id + ' N·C·UC 는 named:false');
+    else eq(c.named, true, c.id + ' R 이상은 named:true');
+  });
+  var names = cards.map(function (c) { return c.name; });
+  ['길 잃은 횃불꾼', '이끼 슬라임', '심야 약초꾼', '고대수 파수 엘프', "횃불 길잡이 '브레넌'",
+   "가시왕관 약탈자 '그로크'", "검은 숲의 방랑 기사 '갈렌'", "깊은 숲의 대현자 '오렐리아'"].forEach(function (n) {
+    ok(names.indexOf(n) >= 0, n + ' 카드 누락');
+  });
 });
 
 test('데이터: 네임드 카드는 R 이상, N·C·UC 인물 카드는 고유 이름 없는 직함 카드', function () {
@@ -138,7 +174,7 @@ test('데이터: 카드마다 종족 로어·한 줄 대사·일러스트가 있
     ok(fs.existsSync(p), c.id + ' 일러스트 파일 없음: ' + c.art);
     total += fs.statSync(p).size;
   });
-  ok(total < 1500 * 1024, '카드 일러스트 총 용량이 1.5MB 미만이어야 함: ' + total);
+  ok(total < 2600 * 1024, '카드 일러스트 총 용량이 2.6MB 미만이어야 함: ' + total);
 });
 
 test('데이터: data.js 가 JSON 원본과 같다 (재생성 필요 없음)', function () {
@@ -737,6 +773,46 @@ test('해금: 시작의 선술집 50%를 모으면 산골마을을 마일리지�
   eq(st.owned, 0);
   f.state.points = 1e9;
   eq(f.engine.openPack(f.state, 'mountain_village', {}).ok, true);
+});
+
+test('해금: 산골마을 50%(13종)를 모으면 어두운 깊은 숲을 ✦2,400 으로 해금한다', function () {
+  var f = fresh();
+  var mcards = DATA.cards.filter(function (c) { return c.seriesId === 'mountain_village'; }).slice(0, 13);
+  mcards.forEach(function (c) { f.state.collection[c.id] = { count: 1, star: 1 }; });
+  var fdata = DATA.futureSeries.filter(function (x) { return x.id === 'dark_forest'; })[0];
+  eq(f.engine.futureStatus(f.state, fdata).conditionMet, true, '산골마을 13/25 = 52%');
+  eq(f.engine.unlockSeries(f.state, 'dark_forest').reason, 'mileage');
+  f.state.mileage = 2400;
+  var u = f.engine.unlockSeries(f.state, 'dark_forest');
+  eq(u.ok, true);
+  eq(f.state.mileage, 0);
+  eq(f.engine.seriesStats(f.state, 'dark_forest').total, 25);
+  f.state.points = 1e9;
+  var r = f.engine.openPack(f.state, 'dark_forest', {});
+  eq(r.ok, true);
+  r.cards.forEach(function (c) {
+    eq(f.engine.getCard(c.id).seriesId, 'dark_forest', c.id + ' 은 어두운 깊은 숲 카드');
+    eq(c.rarity === 'M', false, 'M 카드 없음');
+  });
+  // 12종(48%)만으로는 조건이 모자란다.
+  var g = fresh();
+  DATA.cards.filter(function (c) { return c.seriesId === 'mountain_village'; }).slice(0, 12)
+    .forEach(function (c) { g.state.collection[c.id] = { count: 1, star: 1 }; });
+  g.state.mileage = 2400;
+  eq(g.engine.futureStatus(g.state, fdata).conditionMet, false);
+  eq(g.engine.unlockSeries(g.state, 'dark_forest').reason, 'condition');
+});
+
+test('도감: 어두운 깊은 숲 100% 완성 시 칭호 어두운 숲의 정복자가 붙는다', function () {
+  var f = fresh();
+  f.state.unlockedSeries.push('dark_forest');
+  DATA.cards.filter(function (c) { return c.seriesId === 'dark_forest'; })
+    .forEach(function (c) { f.state.collection[c.id] = { count: 1, star: 1 }; });
+  var granted = f.engine.checkMaster(f.state, NOW);
+  var m = granted.filter(function (g) { return g.seriesId === 'dark_forest'; })[0];
+  ok(m, '어두운 깊은 숲 마스터 지급');
+  eq(m.title, '어두운 숲의 정복자');
+  eq(f.engine.seriesStats(f.state, 'dark_forest').complete, true);
 });
 
 test('시리즈 특성: 산골의 평온이 기본 방치 적립량을 올린다', function () {

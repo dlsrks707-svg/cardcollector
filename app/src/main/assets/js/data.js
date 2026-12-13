@@ -407,6 +407,26 @@
         "perPoint": 0.003,
         "unit": "pt/s"
       }
+    },
+    {
+      "id": "dark_forest",
+      "name": "어두운 깊은 숲",
+      "tier": 2,
+      "open": false,
+      "startPack": false,
+      "description": "달빛도 닿지 않는 나무 사이. 길을 잃은 자의 횃불이 유일한 별이 되는 곳이다.",
+      "master": {
+        "title": "어두운 숲의 정복자",
+        "raceMultiplier": 2.0,
+        "encyclopediaPct": 0.1
+      },
+      "trait": {
+        "id": "deep_forest_aura",
+        "name": "깊은 숲의 기운",
+        "text": "기본 방치 포인트 적립량이 늘어난다",
+        "perPoint": 0.004,
+        "unit": "pt/s"
+      }
     }
   ],
   "futureSeries": [
@@ -530,6 +550,17 @@
         "rate": 0.5
       },
       "hint": "이계의 균열을 절반 넘게 모으면 신전의 종이 울린다."
+    },
+    {
+      "id": "dark_forest",
+      "name": "어두운 깊은 숲",
+      "tier": 2,
+      "costMileage": 2400,
+      "unlock": {
+        "series": "mountain_village",
+        "rate": 0.5
+      },
+      "hint": "산길 너머로 숲이 짙어진다. 산골마을 주민을 절반 넘게 모으면 상인의 보따리에서 봉인이 풀린다."
     }
   ],
   "cards": [
@@ -916,6 +947,306 @@
       "art": "cards/miel.webp",
       "lore": "안개가 짙은 날일수록 그녀의 화살은 정확하다. 안개는 골짜기를 가리지만, 그녀의 눈은 가리지 못한다.",
       "quote": "안개 속에서도 나를 찾을 수 있다면, 한 발만 써 주지.",
+      "named": true
+    },
+    {
+      "id": "lost_torchbearer",
+      "seriesId": "dark_forest",
+      "race": "human",
+      "rarity": "N",
+      "name": "길 잃은 횃불꾼",
+      "title": "불꽃을 붙든 채 길을 잃은 사람",
+      "art": "cards/lost_torchbearer.webp",
+      "lore": "들어올 때는 분명 길이 있었다. 뒤돌아보니 나무가 전부 같은 얼굴을 하고 있다. 그는 횃불이 꺼질까 봐 숨도 천천히 쉰다.",
+      "quote": "불이 꺼지면 끝이야. 그러니까 이건 내가 들고 있는 게 아니라, 나를 데리고 가는 거지.",
+      "named": false
+    },
+    {
+      "id": "forest_outpost_bandit",
+      "seriesId": "dark_forest",
+      "race": "human",
+      "rarity": "N",
+      "name": "숲 초소 도적",
+      "title": "버려진 초소에 사는 자",
+      "art": "cards/forest_outpost_bandit.webp",
+      "lore": "주인이 떠난 지 오래된 초소를 차지했다. 지나가는 이의 등짐을 가볍게 해 주는 대신 숲의 길을 가르쳐 준다. 값은 늘 등짐에서 나온다.",
+      "quote": "세금이라고 생각해. 이 숲을 지나는 값은 네가 이미 들고 있잖아.",
+      "named": false
+    },
+    {
+      "id": "trap_poacher",
+      "seriesId": "dark_forest",
+      "race": "human",
+      "rarity": "N",
+      "name": "덫 놓는 밀렵꾼",
+      "title": "풀숲에 쇠를 묻는 사람",
+      "art": "cards/trap_poacher.webp",
+      "lore": "발자국을 읽고, 발자국이 멈출 자리를 안다. 덫에 걸린 것이 짐승인지 사람인지는 확인하지 않는다. 다음 날 다시 와서 거둘 뿐이다.",
+      "quote": "이 숲에서는 발이 빠른 것보다 발을 조심하는 게 오래 살아.",
+      "named": false
+    },
+    {
+      "id": "moss_slime",
+      "seriesId": "dark_forest",
+      "race": "monster",
+      "rarity": "N",
+      "name": "이끼 슬라임",
+      "title": "숲바닥을 걷는 초록",
+      "art": "cards/moss_slime.webp",
+      "lore": "오래된 나무 밑동에 붙어 살다 보니 몸 전체가 이끼로 덮였다. 지나가는 이를 삼키려는 게 아니라, 그냥 같이 걷고 싶어서 굴러온다.",
+      "quote": "…(발밑에서 촉촉한 소리가 났다. 밟으면 미안하다고 납작해진다.)",
+      "named": false
+    },
+    {
+      "id": "shadow_bat",
+      "seriesId": "dark_forest",
+      "race": "monster",
+      "rarity": "N",
+      "name": "그림자 박쥐",
+      "title": "빛을 거꾸로 다는 것",
+      "art": "cards/shadow_bat.webp",
+      "lore": "달빛이 아니라 그림자에 매달려 잔다. 지나가는 횃불의 그림자가 흔들리면, 그 그림자에 알을 낳는다는 말이 있다.",
+      "quote": "끼익. (번역: 네 그림자 좀 빌려도 돼? 조금만.)",
+      "named": false
+    },
+    {
+      "id": "spore_mushroom",
+      "seriesId": "dark_forest",
+      "race": "monster",
+      "rarity": "N",
+      "name": "독포자 버섯",
+      "title": "숨을 들이면 취하는 것",
+      "art": "cards/spore_mushroom.webp",
+      "lore": "버섯갓이 부풀어 오르면 주변 공기가 노랗게 물든다. 숲지기들은 그 색을 보면 숨을 참고 뒤로 걷는다. 버섯은 그저 인사하는 중인데.",
+      "quote": "푸욱. (번역: 안녕. 숨은 조금 아껴서 쉬어.)",
+      "named": false
+    },
+    {
+      "id": "thorn_goblin",
+      "seriesId": "dark_forest",
+      "race": "monster",
+      "rarity": "N",
+      "name": "가시덤불 고블린",
+      "title": "가시 사이에 사는 고블린",
+      "art": "cards/thorn_goblin.webp",
+      "lore": "가시덤불을 이불 삼아 자고 가시를 창 삼아 사냥한다. 가시에 찔려도 웃는 것은 아픈 걸 잊은 게 아니라, 제 집이 편하다는 뜻이다.",
+      "quote": "이 가시밭은 내 침대야. 들어오면 찔릴 걸? …사실 나도 자주 찔려.",
+      "named": false
+    },
+    {
+      "id": "midnight_herbalist",
+      "seriesId": "dark_forest",
+      "race": "human",
+      "rarity": "C",
+      "name": "심야 약초꾼",
+      "title": "달빛에만 피는 약초를 아는 사람",
+      "art": "cards/midnight_herbalist.webp",
+      "lore": "해가 지면 숲으로 들어가 약초를 캔다. 밤에만 꽃이 피는 풀은 낮에는 잎만 남아 아무도 찾지 못하기 때문이다.",
+      "quote": "이건 달이 없으면 약이야. 낮에 캐면 그냥 독초지.",
+      "named": false
+    },
+    {
+      "id": "ruin_explorer",
+      "seriesId": "dark_forest",
+      "race": "human",
+      "rarity": "C",
+      "name": "폐허 탐사자",
+      "title": "무너진 신전을 뒤지는 사람",
+      "art": "cards/ruin_explorer.webp",
+      "lore": "숲 한가운데 무너진 신전에서 옛 돌조각을 모은다. 글자는 읽지 못하지만, 무늬가 굽은 방향만 보고 연대를 가른다.",
+      "quote": "이 돌에 새겨진 건 기도문이야. 아마 '여기서 길을 잃지 마세요'라는 뜻이겠지.",
+      "named": false
+    },
+    {
+      "id": "forest_warden",
+      "seriesId": "dark_forest",
+      "race": "elf",
+      "rarity": "C",
+      "name": "숲 경계 파수꾼",
+      "title": "경계선에 서는 것",
+      "art": "cards/forest_warden.webp",
+      "lore": "숲과 들판의 경계를 정확히 알고, 그 선을 넘는 이마다 이름을 묻는다. 이름을 대지 못하면 돌아가라고 한다. 그게 숲의 규칙이다.",
+      "quote": "이름을 말해. 숲은 이름 없는 발자국을 기억하지 않아.",
+      "named": false
+    },
+    {
+      "id": "nightmist_scout",
+      "seriesId": "dark_forest",
+      "race": "elf",
+      "rarity": "C",
+      "name": "밤안개 정찰병",
+      "title": "안개를 타고 오는 그림자",
+      "art": "cards/nightmist_scout.webp",
+      "lore": "밤안개가 끼면 숲은 절반이 사라진다. 그 사라진 절반을 걷는 것이 그들의 일이다. 낮에는 아무도 그들을 본 적이 없다.",
+      "quote": "네 뒤에 있는 나무, 조금 전엔 없었어.",
+      "named": false
+    },
+    {
+      "id": "vine_orc",
+      "seriesId": "dark_forest",
+      "race": "monster",
+      "rarity": "C",
+      "name": "덩굴 오크",
+      "title": "덩굴과 함께 자란 오크",
+      "art": "cards/vine_orc.webp",
+      "lore": "태어날 때부터 덩굴이 몸을 감싸고 자랐다. 덩굴은 그의 팔이 되었고, 그는 덩굴의 발이 되었다. 둘은 서로를 놓지 않는다.",
+      "quote": "이 덩굴은 내 거야. …아니, 내가 이 덩굴 거야. 그게 그거지.",
+      "named": false
+    },
+    {
+      "id": "darkfeather_harpy",
+      "seriesId": "dark_forest",
+      "race": "monster",
+      "rarity": "C",
+      "name": "어둠 깃털 하피",
+      "title": "검은 깃털을 뽑아 쓰는 자",
+      "art": "cards/darkfeather_harpy.webp",
+      "lore": "낮에는 나뭇가지에 몸을 숨기고, 밤이 되면 검은 날개를 편다. 깃털 하나가 떨어지면 그 자리엔 달빛이 닿지 않는다.",
+      "quote": "위를 보지 마. 검은 게 날아오면, 그건 내가 화난 거야.",
+      "named": false
+    },
+    {
+      "id": "veteran_bounty_hunter",
+      "seriesId": "dark_forest",
+      "race": "human",
+      "rarity": "UC",
+      "name": "고참 현상금 사냥꾼",
+      "title": "숲의 얼굴을 다 아는 사람",
+      "art": "cards/veteran_bounty_hunter.webp",
+      "lore": "숲에서 사라진 사람을 찾아 나선 지 이십 년. 이제는 나무의 긁힌 자국만 봐도 누가 지나갔는지 안다. 정작 자신의 집은 잊어버렸다.",
+      "quote": "이 자국은 오른손잡이, 발은 작아. 어제 밤에 지나갔어. 아직 멀지 않았어.",
+      "named": false
+    },
+    {
+      "id": "ancient_tree_guard",
+      "seriesId": "dark_forest",
+      "race": "elf",
+      "rarity": "UC",
+      "name": "고대수 파수 엘프",
+      "title": "나무가 세운 파수꾼",
+      "art": "cards/ancient_tree_guard.webp",
+      "lore": "가장 오래된 나무 아래에서 태어나, 그 나무가 쓰러질 때까지 지킨다는 맹세를 했다. 나무의 나이를 세는 대신 자기 나이를 잊었다.",
+      "quote": "저 나무가 쓰러지는 날, 나도 같이 서지 않을 거야. 그날까지는 여기 있어.",
+      "named": false
+    },
+    {
+      "id": "shadow_tracker",
+      "seriesId": "dark_forest",
+      "race": "elf",
+      "rarity": "UC",
+      "name": "어둠 추적자",
+      "title": "그림자만 밟고 걷는 자",
+      "art": "cards/shadow_tracker.webp",
+      "lore": "숲에서는 발자국을 남기지 않는다. 나뭇잎 위로 걷고, 그림자 사이로 몸을 옮긴다. 그를 본 사람은 늘 '바람이 지나갔다'고 말한다.",
+      "quote": "나는 흔적을 지우는 게 아니야. 네가 흔적을 못 보는 거지.",
+      "named": false
+    },
+    {
+      "id": "venom_swamp_siren",
+      "seriesId": "dark_forest",
+      "race": "monster",
+      "rarity": "UC",
+      "name": "맹독 늪 세이렌",
+      "title": "늪의 노래",
+      "art": "cards/venom_swamp_siren.webp",
+      "lore": "늪 한가운데 바위에 앉아 노래한다. 노래를 들은 이는 물소리가 좋아서 늪으로 걸어 들어간다. 들어간 이는 다시 나오지 않는다.",
+      "quote": "이 노래가 좋아? 그럼 조금 더 가까이 와. 발은 젖어도 괜찮아.",
+      "named": false
+    },
+    {
+      "id": "horned_orc_warrior",
+      "seriesId": "dark_forest",
+      "race": "monster",
+      "rarity": "UC",
+      "name": "거대 뿔 오크 전사",
+      "title": "뿔에 나무를 걸고 다니는 자",
+      "art": "cards/horned_orc_warrior.webp",
+      "lore": "거대한 뿔에는 쓰러뜨린 자의 무기가 걸려 있다. 그중에는 검도 창도 있지만, 가장 많은 것은 나무토막이다. 숲에서 길을 막았던 나무들이다.",
+      "quote": "이 뿔에 거는 건 내가 이긴 것들뿐이야. 나무도 이긴 거야.",
+      "named": false
+    },
+    {
+      "id": "brennan",
+      "seriesId": "dark_forest",
+      "race": "human",
+      "rarity": "R",
+      "name": "횃불 길잡이 '브레넌'",
+      "title": "숲의 유일한 별",
+      "art": "cards/brennan.webp",
+      "lore": "어두운 숲에서 길을 잃은 이를 찾아 횃불을 들고 나선다. 그가 지나간 자리에는 불씨가 남아, 다음 사람을 위한 작은 등불이 된다.",
+      "quote": "내 등을 따라와. 뒤는 내가 아니까, 앞은 네가 봐.",
+      "named": true
+    },
+    {
+      "id": "vera",
+      "seriesId": "dark_forest",
+      "race": "human",
+      "rarity": "R",
+      "name": "맹독 약제사 '베라'",
+      "title": "독을 약으로 바꾸는 손",
+      "art": "cards/vera.webp",
+      "lore": "숲에서 가장 위험한 풀을 모아 약을 만든다. 그녀가 만든 독은 사람을 죽이지 않고, 죽으려는 사람을 붙잡는다. 그녀의 손끝은 늘 검다.",
+      "quote": "독이냐 약이냐는 양이 정해. 네가 정하는 게 아니야.",
+      "named": true
+    },
+    {
+      "id": "silen",
+      "seriesId": "dark_forest",
+      "race": "elf",
+      "rarity": "R",
+      "name": "속삭이는 활잡이 '실렌'",
+      "title": "바람보다 가벼운 한 발",
+      "art": "cards/silen.webp",
+      "lore": "활시위를 당길 때 숨을 멈추지 않는다. 숨소리마저 바람에 섞이면, 표적은 그가 쏜 줄 모른 채 쓰러진다. 그는 늘 나무 위에서 웃는다.",
+      "quote": "들었어? 방금 바람이 화살을 삼켰어.",
+      "named": true
+    },
+    {
+      "id": "grok",
+      "seriesId": "dark_forest",
+      "race": "monster",
+      "rarity": "SR",
+      "name": "가시왕관 약탈자 '그로크'",
+      "title": "가시로 관을 만든 왕",
+      "art": "cards/grok.webp",
+      "lore": "숲에서 가장 큰 가시덤불을 뽑아 관을 만들었다. 그 관을 쓴 자는 숲의 길을 바꿀 수 있다고 믿는다. 실제로 길은 그를 피해 움직인다.",
+      "quote": "이 숲은 내 왕국이야. 너는 손님이고, 손님은 값을 내야지.",
+      "named": true
+    },
+    {
+      "id": "nora",
+      "seriesId": "dark_forest",
+      "race": "elf",
+      "rarity": "SR",
+      "name": "달그림자 감시자 '노라'",
+      "title": "달이 기우는 걸 지켜보는 자",
+      "art": "cards/nora.webp",
+      "lore": "달빛이 나무 사이로 떨어지는 각도를 세며 밤을 보낸다. 그녀가 이상하다고 느끼는 날은 반드시 숲에서 무슨 일이 일어난다. 아무도 그 이유를 모른다.",
+      "quote": "오늘 달이 조금 기울었어. 그러니 오늘은 숲에 들어오지 마.",
+      "named": true
+    },
+    {
+      "id": "galen",
+      "seriesId": "dark_forest",
+      "race": "human",
+      "rarity": "EP",
+      "name": "검은 숲의 방랑 기사 '갈렌'",
+      "title": "왕국도 이름도 버린 기사",
+      "art": "cards/galen.webp",
+      "lore": "한때 왕의 기사였으나, 숲에서 길을 잃은 아이를 구하지 못한 뒤 스스로 갑옷을 벗었다. 지금은 검은 숲을 떠돌며 아이를 찾는 이의 등 뒤를 지킨다.",
+      "quote": "나는 지킬 왕국이 없어. 대신 지킬 등이 하나 있어.",
+      "named": true
+    },
+    {
+      "id": "aurelia",
+      "seriesId": "dark_forest",
+      "race": "elf",
+      "rarity": "L",
+      "name": "깊은 숲의 대현자 '오렐리아'",
+      "title": "숲의 이름을 모두 아는 자",
+      "art": "cards/aurelia.webp",
+      "lore": "깊은 숲의 가장 오래된 나무 아래에 산다. 그녀는 나무마다 이름을 붙였고, 길 잃은 이마다 그 이름을 가르쳐 주었다. 숲은 그녀의 기억으로 이루어져 있다.",
+      "quote": "이 숲에서 길을 잃는 건, 숲이 너를 기억하지 못한다는 뜻이야. 내가 이름을 불러 줄게.",
       "named": true
     }
   ]

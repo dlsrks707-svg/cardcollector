@@ -89,3 +89,45 @@ for n in names:
         f'app/src/main/assets/cards/{n}.webp', 'WEBP', quality=76, method=6)
 PY
 ```
+
+---
+
+# 어두운 깊은 숲 25종 (v1.0.3)
+
+공통 접두: `vertical portrait orientation, tall 2:3 composition, `
+공통 접미: `, bold thick black outlines, flat cel shading, high contrast western cartoon style like Panty and Stocking with Garterbelt, saturated colors, no text, no letters, no border, no frame`
+공통 분위기: 밤의 깊은 숲 — 짙은 청록·남색 그림자, 달빛, 따뜻한 횃불 불빛 대비.
+
+| 파일 | 프롬프트 요지 |
+| --- | --- |
+| `lost_torchbearer.png` | lost human torchbearer wandering a pitch-dark deep forest, soot-stained hooded cloak, gripping a burning torch, fearful determined face lit orange from below, glowing eyes in the dark behind |
+| `forest_outpost_bandit.png` | smug human bandit in an abandoned forest watchpost, patched leather, ragged green hood, stolen pack, rusty short sword, moonlit overgrown tower behind |
+| `trap_poacher.png` | wiry human poacher kneeling to set a steel trap in dark undergrowth, muddy brown cloak, snares at his belt, sharp calculating eyes, twisted roots in deep blue night |
+| `moss_slime.png` | round cheerful moss slime covered in moss and tiny mushrooms, goofy glowing yellow eyes, rolling on the mossy floor, gnarled roots and blue moonlight behind |
+| `shadow_bat.png` | shadow bat with ragged black wings and glowing red eyes, hanging upside down from a dead branch, purple moonlight, mischievous fanged grin |
+| `spore_mushroom.png` | large walking mushroom monster with a spotted purple cap, glowing sickly yellow-green spores, smug sleepy eyes, damp forest floor with fallen logs |
+| `thorn_goblin.png` | scrawny green goblin nesting inside a bramble of black thorns, thorn crown, cheeky toothy grin, splintered wooden spear |
+| `midnight_herbalist.png` | calm human herb gatherer at midnight, dark green hooded cloak, basket of faintly glowing pale-blue night flowers, silver moonlight through black branches |
+| `ruin_explorer.png` | curious human ruin explorer in a mossy ruined stone temple, worn leather coat, satchel of carved tablets, lantern and charcoal rubbing paper, broken pillars behind |
+| `forest_warden.png` | stern elf forest warden at the forest border, tall spear planted in the ground, dark green leather armor, long pale hair, sharp amber eyes, misty treeline |
+| `nightmist_scout.png` | stealthy elf scout emerging from thick night mist, dark grey hood, only glowing violet eyes visible, bow half raised, black pines behind |
+| `vine_orc.png` | massive green orc with thorny vines wrapped around his arms, bark-like skin, glowing yellow eyes, enormous twisted roots |
+| `darkfeather_harpy.png` | harpy with glossy black feathers and tattered wings, sharp talons, piercing yellow eyes, perched on a dead branch, one black feather falling |
+| `veteran_bounty_hunter.png` | scarred middle-aged human bounty hunter, long dark coat, wide-brimmed leather hat, crossbow, rope and wanted notices, foggy black pines |
+| `ancient_tree_guard.png` | tall elf guardian in living bark-and-moss armor under an enormous ancient tree, long braided hair, glowing green eyes, carved wooden spear |
+| `shadow_tracker.png` | lean elf tracker crouched on a shadowy branch, black hood and face wrap, twin curved knives, pale eyes reflecting moonlight |
+| `venom_swamp_siren.png` | sinister swamp siren with pale green skin and wet black hair, high-collared moss-green shawl and driftwood shoulder armor, glowing fish scales, webbed fingers, poisonous foggy swamp |
+| `horned_orc_warrior.png` | huge muscular orc warrior with enormous curved horns hung with broken weapons and splinters, iron shoulder plate, snarling, dark clearing |
+| `brennan.png` | brave human torch guide Brennan, warm brown leather coat and scarf, holding a burning torch high, ember lantern at his belt, kind confident grin |
+| `vera.png` | mysterious human poison apothecary Vera, deep purple hooded robe, black-stained fingertips, vials of glowing green venom, sharp knowing smirk |
+| `silen.png` | graceful elf archer Silen perched high in a dark tree, dark teal hood, long silver-white hair, drawn ornate longbow with a glowing arrow, amused violet eyes |
+| `grok.png` | massive orc warlord Grok wearing a jagged crown of black thorns, bone and iron armor, glowing red eyes, spiked club, throne of twisted roots |
+| `nora.png` | serene elf watcher Nora on a high branch under a crescent moon, dark blue hooded cloak with silver embroidery, glowing moonstone |
+| `galen.png` | brooding human wandering knight Galen in a black forest, battered dark steel armor without heraldry, torn cloak, greatsword on his shoulder, scarred tired face |
+| `aurelia.png` | ancient elegant elf sage Aurelia in the deepest forest, long silver hair, deep-green and gold robes, glowing runes around her hands, enormous glowing ancient tree |
+
+원본은 1024×1536 PNG입니다. APK 탑재본은 2:3 중앙 크롭 후 480×720 WebP(quality 76)로 변환했습니다.
+(25장 합계 약 0.74MB, 카드 일러스트 57장 합계 약 2.27MB.)
+
+변환·콘택트 시트 생성은 `python3 tools/make_dark_forest_art.py` 하나로 처리합니다.
+(5×5 시트 `art/dark_forest_contact_sheet.jpg`, 등급 배지·이름 라벨 포함.)

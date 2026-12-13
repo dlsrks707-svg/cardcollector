@@ -135,7 +135,7 @@ test('카드팩: 해금한 산골마을 팩을 골라 열고, 신화(M)는 나�
     eq(c.seriesId, 'mountain_village', id + ' 은 산골마을 카드');
     ok(c.rarity !== 'M', 'M 카드 없음');
   });
-  ok(x.d.querySelector('#brandSub').textContent.indexOf('v1.0.2') >= 0, '버전 배지 v1.0.2');
+  ok(x.d.querySelector('#brandSub').textContent.indexOf('v1.0.3') >= 0, '버전 배지 v1.0.3');
   close(x);
   close(y);
 });
@@ -150,6 +150,72 @@ test('도감: 산골마을 25종 책갈피와 시리즈 특성 문구', function
   mark.dispatchEvent(new x.w.MouseEvent('click', { bubbles: true }));
   eq(x.d.querySelectorAll('.grid-cards .card').length, 25);
   ok(x.d.querySelector('.codex-trait').textContent.indexOf('산골의 평온') >= 0);
+  close(x);
+  close(y);
+});
+
+function saveWithDarkForest(w) {
+  var st = saved(w);
+  st.tutorialDone = true;
+  st.tutorialStep = -1;
+  st.points = 100000;
+  st.mileage = 5000;
+  st.unlockedSeries.push('mountain_village');
+  w.TAVERN_DATA.cards.filter(function (c) { return c.seriesId === 'mountain_village'; }).slice(0, 13)
+    .forEach(function (c) { st.collection[c.id] = { count: 1, star: 1, firstAt: 0 }; });
+  return JSON.stringify(st);
+}
+
+test('상점: 산골마을 50%를 모으면 어두운 깊은 숲(티어 2)이 ✦2,400 에 등장해 해금된다', function () {
+  var y = boot();
+  click(y.w, '[data-action="tut-skip"]');
+  var x = boot(saveWithDarkForest(y.w));
+  click(x.w, '[data-action="tab"][data-tab="shop"]');
+  var btn = x.d.querySelector('[data-action="unlock-series"][data-id="dark_forest"]');
+  ok(btn, '어두운 깊은 숲 해금 버튼이 상점에 보여야 함');
+  ok(!btn.disabled, '조건을 채웠으니 해금 가능');
+  eq(btn.textContent.indexOf('2,400') >= 0, true, '해금 비용 ✦2,400');
+  btn.dispatchEvent(new x.w.MouseEvent('click', { bubbles: true }));
+  var st = saved(x.w);
+  ok(st.unlockedSeries.indexOf('dark_forest') >= 0, '해금됨');
+  eq(st.mileage, 5000 - 2400);
+  click(x.w, '[data-action="tab"][data-tab="packs"]');
+  eq(x.d.querySelectorAll('#packSeries .bookmark').length, 3, '해금한 팩 책갈피 3개');
+  var pick = x.d.querySelector('[data-action="pack-series"][data-id="dark_forest"]');
+  ok(pick, '어두운 깊은 숲 책갈피');
+  pick.dispatchEvent(new x.w.MouseEvent('click', { bubbles: true }));
+  ok(x.d.querySelector('.pack-hero').textContent.indexOf('어두운 깊은 숲') >= 0, '팩 화면이 어두운 깊은 숲으로 바뀐다');
+  ok(x.d.querySelector('.pack-hero').textContent.indexOf('티어 2') >= 0);
+  click(x.w, '[data-action="open-pack"][data-multi="0"]');
+  eq(x.d.querySelectorAll('.reveal-card').length, 5);
+  click(x.w, '[data-action="reveal-skip"]');
+  click(x.w, '[data-action="reveal-done"]');
+  var DATA = x.w.TAVERN_DATA;
+  var ids = Object.keys(saved(x.w).collection).filter(function (id) {
+    return DATA.cards.filter(function (c) { return c.id === id; })[0].seriesId === 'dark_forest';
+  });
+  ok(ids.length > 0, '어두운 깊은 숲 카드를 얻었다');
+  ids.forEach(function (id) {
+    var c = DATA.cards.filter(function (cc) { return cc.id === id; })[0];
+    ok(c.rarity !== 'M', 'M 카드 없음');
+  });
+  close(x);
+  close(y);
+});
+
+test('도감: 어두운 깊은 숲 25종 책갈피·시리즈 특성·마스터 칭호', function () {
+  var y = boot();
+  click(y.w, '[data-action="tut-skip"]');
+  var save = JSON.parse(saveWithDarkForest(y.w));
+  save.unlockedSeries.push('dark_forest');
+  var x = boot(JSON.stringify(save));
+  click(x.w, '[data-action="tab"][data-tab="codex"]');
+  var mark = x.d.querySelector('[data-action="codex-series"][data-id="dark_forest"]');
+  ok(mark, '어두운 깊은 숲 책갈피');
+  mark.dispatchEvent(new x.w.MouseEvent('click', { bubbles: true }));
+  eq(x.d.querySelectorAll('.grid-cards .card').length, 25);
+  ok(x.d.querySelector('.codex-trait').textContent.indexOf('깊은 숲의 기운') >= 0);
+  ok(x.d.querySelector('.codex-trait').textContent.indexOf('산골의 평온') < 0, '다른 시리즈 특성이 섞이지 않는다');
   close(x);
   close(y);
 });
