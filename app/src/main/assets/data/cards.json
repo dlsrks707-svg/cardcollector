@@ -1,0 +1,127 @@
+{
+  "version": 1,
+  "races": {
+    "human": {
+      "id": "human", "name": "인간", "group": "지상 종족",
+      "trait": { "name": "기본 포인트", "text": "방치 포인트 기본 획득량이 늘어난다", "perPoint": 0.02, "unit": "pt/s" },
+      "lore": "인간은 기억을 이어 붙여 마을을 만든다. 오늘의 손님이 내일의 단골이 되고, 그 단골이 다시 이야기를 데려온다. 선술집의 불이 꺼지지 않는 이유다."
+    },
+    "elf": {
+      "id": "elf", "name": "엘프", "group": "지상 종족",
+      "trait": { "name": "행운", "text": "상위 등급이 등장할 확률이 늘어난다", "perPoint": 0.05, "unit": "%" },
+      "lore": "엘프의 귀는 백 리 밖의 발소리를 듣고, 눈은 잎 사이의 바람을 읽는다. 그래서 늘 심드렁하다. 이미 다 알고 있으니까."
+    },
+    "dwarf": {
+      "id": "dwarf", "name": "드워프", "group": "지상 종족",
+      "trait": { "name": "비용 할인", "text": "카드팩과 카드 강화 비용이 할인된다", "perPoint": 0.25, "unit": "%" },
+      "lore": "드워프는 돌을 깎아 집을 짓고, 맥주를 빚어 시간을 잰다. 약속은 쇠에 새기고, 자랑은 술잔에 담는다."
+    },
+    "monster": {
+      "id": "monster", "name": "몬스터", "group": "몬스터",
+      "trait": { "name": "약탈자의 본능", "text": "일정 확률로 포인트가 크게 터진다", "perPoint": 1, "unit": "pt" },
+      "lore": "마물은 어둠 속에서 태어나 어둠을 먹고 큰다. 하지만 오늘 밤만은 촛불 아래로 나와, 따뜻한 곳에 앉아도 되는지 묻는다."
+    }
+  },
+  "series": [
+    {
+      "id": "tavern_of_beginnings",
+      "name": "시작의 선술집",
+      "tier": 0,
+      "open": true,
+      "description": "문을 열면 촛불과 맥주 냄새가 먼저 맞는다. 이곳에 처음 발을 들인 이들의 얼굴이 대백과 첫 장을 채운다.",
+      "master": { "title": "시작의 주인", "raceMultiplier": 2.0, "encyclopediaPct": 0.10 }
+    }
+  ],
+  "futureSeries": [
+    { "id": "monster_series", "name": "몬스터의 야영지", "tier": 1, "costMileage": 800, "unlock": { "series": "tavern_of_beginnings", "rate": 0.5 }, "hint": "몬스터의 냄새가 나는 팩. 인간 시리즈를 절반 넘게 모으면 상인의 보따리에서 봉인이 풀린다." },
+    { "id": "beastfolk_series", "name": "수인의 초원", "tier": 1, "costMileage": 1200, "unlock": { "series": "monster_series", "rate": 0.5 }, "hint": "풀 냄새와 발자국. 몬스터 시리즈를 절반 넘게 모으면 초원으로 가는 길이 열린다." },
+    { "id": "dwarf_forge", "name": "드워프의 대장간", "tier": 2, "costMileage": 1600, "unlock": { "series": "beastfolk_series", "rate": 0.5 }, "hint": "쇠 두드리는 소리. 수인 시리즈를 절반 넘게 모으면 대장간의 문이 열린다." },
+    { "id": "elf_forest", "name": "엘프의 고요한 숲", "tier": 2, "costMileage": 2000, "unlock": { "series": "dwarf_forge", "rate": 0.5 }, "hint": "잎이 스치는 소리. 드워프 대장간을 절반 넘게 모으면 숲의 길이 보인다." },
+    { "id": "undead_crypt", "name": "언데드의 납골당", "tier": 3, "costMileage": 2600, "unlock": { "series": "elf_forest", "rate": 0.5 }, "hint": "어둠의 사제를 데려오게. 엘프 숲을 절반 넘게 모으면 봉인이 풀린다." },
+    { "id": "spirit_circle", "name": "정령의 마법진", "tier": 3, "costMileage": 3000, "unlock": { "series": "undead_crypt", "rate": 0.5 }, "hint": "마력 핵 조각. 언데드 납골당을 절반 넘게 모으면 마법진이 빛난다." },
+    { "id": "construct_workshop", "name": "피조물의 공방", "tier": 3, "costMileage": 3400, "unlock": { "series": "spirit_circle", "rate": 0.5 }, "hint": "장인의 설계도와 마력 핵. 정령의 마법진을 절반 넘게 모으면 공방이 열린다." },
+    { "id": "celestial_altar", "name": "천족·마족의 제단", "tier": 4, "costMileage": 4200, "unlock": { "series": "construct_workshop", "rate": 0.5 }, "hint": "차원의 틈이 보인다. 피조물의 공방을 절반 넘게 모으면 제단이 모습을 드러낸다." },
+    { "id": "otherworld_rift", "name": "이계의 균열", "tier": 4, "costMileage": 5000, "unlock": { "series": "celestial_altar", "rate": 0.5 }, "hint": "천족과 마족의 틈을 모아야 한다. 제단을 절반 넘게 모으면 균열이 열린다." },
+    { "id": "god_pantheon", "name": "신의 신전", "tier": 4, "costMileage": 6000, "unlock": { "series": "otherworld_rift", "rate": 0.5 }, "hint": "이계의 균열을 절반 넘게 모으면 신전의 종이 울린다." }
+  ],
+  "cards": [
+    {
+      "id": "tom",
+      "seriesId": "tavern_of_beginnings",
+      "race": "human",
+      "rarity": "L",
+      "name": "톰",
+      "title": "선술집의 주인",
+      "art": "cards/tom.webp",
+      "lore": "시작의 선술집 문을 연 지 삼십 년. 이름을 묻는 손님에게는 늘 같은 대답을 한다. \"여기선 다들 톰이라고 부르지.\"",
+      "quote": "한 잔 하지. 모험은 그다음이야.",
+      "mascot": true
+    },
+    {
+      "id": "gambler",
+      "seriesId": "tavern_of_beginnings",
+      "race": "human",
+      "rarity": "R",
+      "name": "속임수 도박꾼",
+      "title": "손패는 셋, 패는 넷",
+      "art": "cards/gambler.webp",
+      "lore": "라울은 한 번도 진 적이 없다고 말한다. 판에서 이긴 적은 없다는 말은 하지 않는다. 소매 안쪽에 늘 여분의 에이스가 한 장 접혀 있다.",
+      "quote": "이 패가 질 리 없지. …뭐, 내가 이길 거란 말은 아니고."
+    },
+    {
+      "id": "dwarf",
+      "seriesId": "tavern_of_beginnings",
+      "race": "dwarf",
+      "rarity": "UC",
+      "name": "술꾼 도끼전사",
+      "title": "브로그, 한 잔 더",
+      "art": "cards/dwarf.webp",
+      "lore": "브로그의 도끼는 아직 한 번도 뽑힌 적이 없다. 싸움은 술잔으로 하고, 자랑은 노래로 한다. 아침이 오면 가장 먼저 탁자 아래에서 발견된다.",
+      "quote": "한 잔 더! 도끼는 아직 안 뽑았잖아."
+    },
+    {
+      "id": "adventurer",
+      "seriesId": "tavern_of_beginnings",
+      "race": "human",
+      "rarity": "C",
+      "name": "허세 모험가",
+      "title": "플린, 용 사냥꾼(자칭)",
+      "art": "cards/adventurer.webp",
+      "lore": "플린의 갑옷은 반짝이지만 곳곳이 찌그러져 있다. 용을 잡았다는 이야기는 소문보다 자주 커진다. 그래도 계산서는 늘 씩씩하게 낸다.",
+      "quote": "저 용? 내가 잡았지. …조금 작은 용이었어."
+    },
+    {
+      "id": "goblin",
+      "seriesId": "tavern_of_beginnings",
+      "race": "monster",
+      "rarity": "N",
+      "name": "소매치기",
+      "title": "스니크, 가벼운 손",
+      "art": "cards/goblin.webp",
+      "lore": "스니크는 남의 주머니를 열고도 미안해하지 않는다. 세상 모든 것이 잠깐 맡겨 둔 물건이라고 믿기 때문이다. 그래서 가끔은 제 물건도 잃어버린다.",
+      "quote": "주머니가 가벼워 보이시네요. 제가 도와드릴까요?"
+    },
+    {
+      "id": "elf",
+      "seriesId": "tavern_of_beginnings",
+      "race": "elf",
+      "rarity": "SR",
+      "name": "투덜거리는 궁수",
+      "title": "셀린, 바람을 읽는 자",
+      "art": "cards/elf.webp",
+      "lore": "셀린은 시끄러운 선술집을 싫어한다고 말하면서 매일 같은 자리에 앉는다. 화살은 한 발도 아끼지 않지만, 칭찬은 한 마디도 받지 않는다.",
+      "quote": "표적은 맞혔어. 기분은 안 맞았지만."
+    },
+    {
+      "id": "mage",
+      "seriesId": "tavern_of_beginnings",
+      "race": "human",
+      "rarity": "EP",
+      "name": "무명 마법사",
+      "title": "아직 이름이 없는 자",
+      "art": "cards/mage.webp",
+      "lore": "이름을 얻으려면 완성된 주문이 하나 있어야 한다고 믿는다. 지팡이는 갈라졌고, 주문은 아직 첫 줄이다. 그래도 매일 같은 탁자에서 같은 줄을 다시 쓴다.",
+      "quote": "이름은 아직 없습니다. 주문이 완성되면 지어야죠."
+    }
+  ]
+}

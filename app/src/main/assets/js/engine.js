@@ -1,0 +1,858 @@
+/*
+ * 시작의 선술집 — 게임 엔진 (순수 로직)
+ *
+ * 화면과 분리된 계산 계층이다. 브라우저(WebView)와 Node 테스트에서 같은 코드를 쓴다.
+ *   브라우저: window.TavernEngine.createEngine(window.TAVERN_DATA)
+ *   Node    : require('./engine.js').createEngine({config, cards, series, futureSeries, races})
+ *
+ * 카드·시리즈·확률·업그레이드는 모두 data/*.json 에서 오고, 이 파일은 규칙만 담는다.
+ * 새 시리즈는 cards.json 에 카드와 시리즈 한 줄을 더하면 자동으로 붙는다.
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.TavernEngine = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  var SAVE_VERSION = 1;
+
+  /* ---------- 작은 도구 ---------- */
+
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+  // 재현 가능한 난수(테스트·시장 진열 고정용). 시드 없으면 Math.random.
+  function mulberry32(seed) {
+    var a = seed >>> 0;
+    return function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      var t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function dateKey(now) {
+    var d = new Date(now);
+    var m = d.getMonth() + 1;
+    var day = d.getDate();
+    return d.getFullYear() + '-' + (m < 10 ? '0' + m : m) + '-' + (day < 10 ? '0' + day : day);
+  }
+
+  function isNum(v) { return typeof v === 'number' && isFinite(v); }
+
+  function createEngine(DATA, options) {
+    if (!DATA || !DATA.config || !DATA.cards) throw new Error('데이터가 없습니다');
+    var config = DATA.config;
+    var econ = config.economy;
+    var rarities = config.rarities;
+    var rarityById = {};
+    rarities.forEach(function (r) { rarityById[r.id] = r; });
+    var cards = DATA.cards;
+    var cardById = {};
+    cards.forEach(function (c) { cardById[c.id] = c; });
+    var series = DATA.series || [];
+    var seriesById = {};
+    series.forEach(function (s) { seriesById[s.id] = s; });
+    var futureSeries = DATA.futureSeries || [];
+    var races = DATA.races || {};
+    var upgrades = config.upgrades || [];
+    var upgradeById = {};
+    upgrades.forEach(function (u) { upgradeById[u.id] = u; });
+    var achievements = config.achievements || [];
+    var market = config.market || {};
+    var opts = options || {};
+    var rnd = opts.rnd || Math.random;
+    var nowFn = opts.now || function () { return Date.now(); };
+
+    /* ---------- 데이터 조회 ---------- */
+
+    function cardsOfSeries(seriesId) {
+      return cards.filter(function (c) { return c.seriesId === seriesId; });
+    }
+    function raritiesInSeries(seriesId) {
+      var set = {};
+      cardsOfSeries(seriesId).forEach(function (c) { set[c.rarity] = true; });
+      return set;
+    }
+    function pick(list, random) {
+      if (!list.length) return null;
+      var i = Math.floor(random() * list.length) % list.length;
+      return list[i];
+    }
+
+    /* ---------- 상태 ---------- */
+
+    function defaultState(now) {
+      var t = isNum(now) ? now : nowFn();
+      return {
+        v: SAVE_VERSION,
+        createdAt: t,
+        points: config.tutorial ? config.tutorial.startPoints || 0 : 0,
+        mileage: config.tutorial ? config.tutorial.startMileage || 0 : 0,
+        lastSeen: t,
+        lastTick: t,
+        collection: {},
+        displayed: [],
+        tutorialDone: false,
+        tutorialStep: 0,
+        unlockedSeries: series.filter(function (s) { return s.open; }).map(function (s) { return s.id; }),
+        upgrades: {},
+        master: {},
+        achievements: {},
+        daily: { date: dateKey(t), freePacksUsed: 0, freeRefreshesUsed: 0, paidRefreshes: 0 },
+        market: { slots: [], generatedAt: 0, nextAutoAt: 0 },
+        pendingOffline: null,
+        stats: { pulls: 0, packsOpened: 0, multiPacksOpened: 0, byRarity: {}, pointsEarned: 0, jackpots: 0, mileageEarned: 0, mileageSpent: 0, pointsSpent: 0 },
+        lastEvents: []
+      };
+    }
+
+    function normalize(state, now) {
+      if (!state || typeof state !== 'object') return defaultState(now);
+      var base = defaultState(now);
+      Object.keys(base).forEach(function (k) {
+        if (state[k] === undefined) state[k] = base[k];
+      });
+      if (!state.collection || typeof state.collection !== 'object') state.collection = {};
+      if (!Array.isArray(state.displayed)) state.displayed = [];
+      if (!Array.isArray(state.unlockedSeries)) state.unlockedSeries = base.unlockedSeries.slice();
+      if (!state.upgrades || typeof state.upgrades !== 'object') state.upgrades = {};
+      if (!state.master || typeof state.master !== 'object') state.master = {};
+      if (!state.achievements || typeof state.achievements !== 'object') state.achievements = {};
+      if (!state.daily || typeof state.daily !== 'object') state.daily = base.daily;
+      if (!state.market || typeof state.market !== 'object') state.market = base.market;
+      if (!Array.isArray(state.market.slots)) state.market.slots = [];
+      if (!state.stats || typeof state.stats !== 'object') state.stats = base.stats;
+      if (!state.stats.byRarity) state.stats.byRarity = {};
+      state.points = isNum(state.points) ? Math.max(0, state.points) : 0;
+      state.mileage = isNum(state.mileage) ? Math.max(0, state.mileage) : 0;
+      state.displayed = state.displayed.filter(function (id) { return !!cardById[id]; }).slice(0, 3);
+      Object.keys(state.collection).forEach(function (id) {
+        var e = state.collection[id];
+        if (!cardById[id] || !e || !isNum(e.count)) { delete state.collection[id]; return; }
+        e.count = Math.max(1, Math.floor(e.count));
+        e.star = clamp(Math.floor(e.star || 1), 1, econ.starMultipliers.length);
+      });
+      return state;
+    }
+
+    function load(raw, now) {
+      var t = isNum(now) ? now : nowFn();
+      if (!raw) return defaultState(t);
+      var obj = raw;
+      if (typeof raw === 'string') {
+        try { obj = JSON.parse(raw); } catch (e) { return defaultState(t); }
+      }
+      if (!obj || typeof obj !== 'object') return defaultState(t);
+      return normalize(obj, t);
+    }
+
+    function save(state) { return JSON.stringify(state); }
+
+    /* ---------- 종족 특성 / 배율 ---------- */
+
+    function masterList(state) {
+      return Object.keys(state.master || {}).map(function (id) {
+        var m = state.master[id];
+        var s = seriesById[id];
+        return {
+          seriesId: id,
+          title: (m && m.title) || (s && s.master && s.master.title) || id,
+          races: (m && m.races) || [],
+          raceMultiplier: (m && isNum(m.raceMultiplier)) ? m.raceMultiplier : econ.masterRaceMultiplier,
+          encyclopediaPct: (m && isNum(m.encyclopediaPct)) ? m.encyclopediaPct : econ.encyclopediaPctPerSeries,
+          at: (m && m.at) || 0
+        };
+      });
+    }
+
+    // 도감 누적 배율: 완성한 시리즈 수만큼 모든 종족 특성에 곱해진다.
+    function encyclopediaMultiplier(state) {
+      var pct = 0;
+      masterList(state).forEach(function (m) { pct += m.encyclopediaPct; });
+      return 1 + pct;
+    }
+
+    // 종족 특성 원값(강화·도감·완성 보너스 반영 전, 카드 기여도 합)
+    function raceRaw(state, raceId) {
+      var sum = 0;
+      Object.keys(state.collection).forEach(function (id) {
+        var c = cardById[id];
+        if (!c || c.race !== raceId) return;
+        var r = rarityById[c.rarity];
+        if (!r) return;
+        var star = state.collection[id].star || 1;
+        sum += r.points * (econ.starMultipliers[star - 1] || 1);
+      });
+      return sum;
+    }
+
+    // 실제 적용 값 = 카드 기여도 × 특성 계수(perPoint) × master 배율 × 도감 누적 배율.
+    // 특성은 종족당 하나이고, 그 하나가 이 값 하나로 표현된다.
+    function raceValue(state, raceId) {
+      var raw = raceRaw(state, raceId);
+      if (raw <= 0) return 0;
+      var info = races[raceId];
+      var per = info && info.trait && isNum(info.trait.perPoint) ? info.trait.perPoint : 1;
+      var raceMult = 1;
+      masterList(state).forEach(function (m) {
+        if (m.races.indexOf(raceId) >= 0) raceMult *= m.raceMultiplier;
+      });
+      return raw * per * raceMult * encyclopediaMultiplier(state);
+    }
+
+    function raceInfo(raceId) { return races[raceId] || null; }
+
+    // 화면에 보여 줄 특성 문장 (시리즈당 특성 1개 원칙)
+    function traitSummary(state) {
+      return Object.keys(races).map(function (id) {
+        var val = raceValue(state, id);
+        var info = races[id];
+        var unit = info.trait.unit;
+        var shown = unit === '%' ? val.toFixed(2) + '%' : val.toFixed(2) + ' ' + unit;
+        return { race: id, name: info.name, trait: info.trait.name, text: info.trait.text, value: val, shown: shown, owned: raceRaw(state, id) > 0 };
+      });
+    }
+
+    /* ---------- 포인트 적립 ---------- */
+
+    function upgradeLevel(state, id) { return (state.upgrades && state.upgrades[id]) || 0; }
+
+    function pointsPerSecond(state) {
+      var rate = econ.basePointsPerSecond;
+      var host = upgradeById.host;
+      if (host) rate += host.perLevel * upgradeLevel(state, 'host');
+      rate += raceValue(state, 'human'); // 인간: 기본 포인트
+      var demonMult = 1; // 마족: 포인트 배율 (해당 종족 카드 추가 시 자동 적용)
+      if (races.demon) {
+        var demon = raceValue(state, 'demon');
+        if (demon > 0) demonMult += demon / 100;
+      }
+      return rate * demonMult;
+    }
+
+    function offlineMaxHours(state) {
+      var vault = upgradeById.vault;
+      return econ.offlineMaxHoursBase + (vault ? vault.perLevel * upgradeLevel(state, 'vault') : 0);
+    }
+
+    function offlinePreview(state, now) {
+      var t = isNum(now) ? now : nowFn();
+      var elapsed = Math.max(0, Math.floor((t - (state.lastSeen || t)) / 1000));
+      var capSec = offlineMaxHours(state) * 3600;
+      var counted = Math.min(elapsed, capSec);
+      var rate = pointsPerSecond(state);
+      var eff = econ.offlineEfficiency;
+      if (races.undead) {
+        var und = raceValue(state, 'undead');
+        if (und > 0) eff += und / 100;
+      }
+      var pts = Math.floor(rate * counted * eff);
+      return {
+        elapsedSeconds: elapsed,
+        countedSeconds: counted,
+        capped: elapsed > capSec,
+        maxHours: offlineMaxHours(state),
+        rate: rate,
+        efficiency: eff,
+        points: pts
+      };
+    }
+
+    // 앱을 다시 열었을 때: 오프라인 보상을 대기 상태로 만들고 lastSeen 을 갱신한다.
+    function settleOffline(state, now) {
+      var t = isNum(now) ? now : nowFn();
+      var preview = offlinePreview(state, t);
+      if (preview.points > 0 && preview.elapsedSeconds >= econ.offlineMinSeconds) {
+        var prev = state.pendingOffline && isNum(state.pendingOffline.points) ? state.pendingOffline.points : 0;
+        state.pendingOffline = {
+          points: prev + preview.points,
+          seconds: preview.countedSeconds,
+          capped: preview.capped,
+          maxHours: preview.maxHours,
+          at: t
+        };
+      }
+      state.lastSeen = t;
+      state.lastTick = t;
+      return state.pendingOffline;
+    }
+
+    function claimOffline(state) {
+      var p = state.pendingOffline;
+      if (!p || !isNum(p.points) || p.points <= 0) return { ok: false, points: 0 };
+      var amount = Math.floor(p.points);
+      state.points += amount;
+      state.stats.pointsEarned += amount;
+      state.pendingOffline = null;
+      return { ok: true, points: amount };
+    }
+
+    // 접속 중 적립. dt 는 최대 10초까지만 반영해 앱이 백그라운드였다 돌아온 경우의 중복 적립을 막는다.
+    function tick(state, now) {
+      var t = isNum(now) ? now : nowFn();
+      var prev = isNum(state.lastTick) ? state.lastTick : t;
+      var dt = clamp((t - prev) / 1000, 0, 10);
+      state.lastTick = t;
+      state.lastSeen = t;
+      if (dt <= 0) return { points: 0, jackpot: null };
+      var rate = pointsPerSecond(state);
+      var gained = rate * dt;
+      state.points += gained;
+      state.stats.pointsEarned += gained;
+
+      // 몬스터 '약탈자의 본능': 일정 확률로 포인트 대박
+      var jackpot = null;
+      var monsterPts = raceValue(state, 'monster');
+      if (monsterPts > 0) {
+        var j = econ.jackpot;
+        var chancePerSec = clamp(j.baseChancePerSecond + monsterPts * j.monsterChancePerPoint, 0, j.chanceCapPerSecond);
+        var chance = 1 - Math.pow(1 - chancePerSec, dt);
+        if (rnd() < chance) {
+          var bonusMult = 1 + monsterPts * j.monsterBonusPerPoint;
+          var bonus = rate * j.bonusSeconds * bonusMult;
+          state.points += bonus;
+          state.stats.pointsEarned += bonus;
+          state.stats.jackpots += 1;
+          jackpot = { points: bonus, multiplier: bonusMult, chancePerSecond: chancePerSec };
+        }
+      }
+      return { points: gained, jackpot: jackpot };
+    }
+
+    /* ---------- 확률 ---------- */
+
+    // 기본 확률표에 행운(엘프)·연속 뽑기 보너스(행운의 촛불·정령)를 적용해 한 장의 등급을 뽑는다.
+    function rarityWeights(state, o) {
+      var multi = !!(o && o.multi);
+      var luck = raceValue(state, 'elf'); // %
+      var epicBonus = 0;
+      if (multi) {
+        epicBonus = econ.multiPackEpicBonus;
+        var candle = upgradeById.candle;
+        if (candle) epicBonus += candle.perLevel * upgradeLevel(state, 'candle');
+        if (races.spirit) {
+          var spirit = raceValue(state, 'spirit');
+          if (spirit > 0) epicBonus += spirit / 100;
+        }
+        epicBonus = clamp(epicBonus, 0, 3);
+      }
+      var celestial = 0; // 천족: 에픽 이상 직접 상승
+      if (races.celestial) {
+        var c = raceValue(state, 'celestial');
+        if (c > 0) celestial = c / 100;
+      }
+      var epicSet = {};
+      (econ.epicRarities || []).forEach(function (id) { epicSet[id] = true; });
+      return rarities.map(function (r) {
+        var w = r.p;
+        if (r.order >= 2) w *= (1 + luck / 100);           // 엘프: UC 이상
+        if (epicSet[r.id]) w *= (1 + epicBonus + celestial); // 10팩 보너스·천족
+        return w;
+      });
+    }
+
+    function rollRarity(state, o) {
+      var w = rarityWeights(state, o);
+      var total = w.reduce(function (a, b) { return a + b; }, 0);
+      var roll = rnd() * total;
+      var acc = 0;
+      for (var i = 0; i < w.length; i++) {
+        acc += w[i];
+        if (roll < acc) return rarities[i].id;
+      }
+      return rarities[rarities.length - 1].id;
+    }
+
+    // 뽑힌 등급의 카드가 그 시리즈에 없으면 가장 가까운 등급으로 내려간다(데이터 확장 대비).
+    function cardForRarity(seriesId, rarityId) {
+      var pool = cards.filter(function (c) { return c.seriesId === seriesId && c.rarity === rarityId; });
+      if (pool.length) return pick(pool, rnd);
+      var want = rarityById[rarityId] ? rarityById[rarityId].order : 0;
+      for (var d = 1; d < rarities.length; d++) {
+        var lower = rarities.filter(function (r) { return r.order === want - d; })[0];
+        if (lower) {
+          pool = cards.filter(function (c) { return c.seriesId === seriesId && c.rarity === lower.id; });
+          if (pool.length) return pick(pool, rnd);
+        }
+        var higher = rarities.filter(function (r) { return r.order === want + d; })[0];
+        if (higher) {
+          pool = cards.filter(function (c) { return c.seriesId === seriesId && c.rarity === higher.id; });
+          if (pool.length) return pick(pool, rnd);
+        }
+      }
+      return null;
+    }
+
+    /* ---------- 마일리지 ---------- */
+
+    function duplicateMileage(state, rarityId) {
+      var r = rarityById[rarityId];
+      if (!r) return 0;
+      var scale = upgradeById.scale;
+      var mult = 1 + (scale ? scale.perLevel * upgradeLevel(state, 'scale') : 0);
+      return Math.max(1, Math.round(r.mileage * mult));
+    }
+
+    function addMileage(state, amount) {
+      state.mileage += amount;
+      state.stats.mileageEarned += amount;
+    }
+
+    /* ---------- 카드팩 ---------- */
+
+    function costDiscount(state) {
+      var mart = 0;
+      if (races.construct) {
+        var c = raceValue(state, 'construct');
+        if (c > 0) mart = c / 100;
+      }
+      var dwarf = 0;
+      if (races.dwarf) {
+        var d = raceValue(state, 'dwarf');
+        if (d > 0) dwarf = d / 100;
+      }
+      return clamp(dwarf + mart * 0, 0, econ.martDiscountCap);
+    }
+
+    function packPrice(state, multi) {
+      var base = econ.packCostPoints * (multi ? econ.multiPackPacks : 1);
+      if (multi) base *= (1 - econ.multiPackDiscount);
+      var seal = upgradeById.seal;
+      var sealOff = seal ? Math.min(seal.cap || 0.2, seal.perLevel * upgradeLevel(state, 'seal')) : 0;
+      var total = base * (1 - sealOff) * (1 - costDiscount(state));
+      return Math.max(1, Math.round(total));
+    }
+
+    function canAffordPack(state, multi) { return state.points >= packPrice(state, multi); }
+
+    // 팩 한 번 개봉. multi=true 면 10팩(50장)을 한 번에 뽑는다.
+    function openPack(state, seriesId, o) {
+      var options = o || {};
+      var multi = !!options.multi;
+      var sid = seriesId || (state.unlockedSeries[0]);
+      if (state.unlockedSeries.indexOf(sid) < 0) return { ok: false, reason: 'locked' };
+      if (!cardsOfSeries(sid).length) return { ok: false, reason: 'no-cards' };
+      var price = packPrice(state, multi);
+      if (state.points < price) return { ok: false, reason: 'points', need: price };
+      state.points -= price;
+      state.stats.pointsSpent += price;
+
+      var packs = multi ? econ.multiPackPacks : 1;
+      var results = [];
+      for (var p = 0; p < packs; p++) {
+        for (var i = 0; i < econ.packSize; i++) {
+          var rarityId = rollRarity(state, { multi: multi });
+          var card = cardForRarity(sid, rarityId);
+          if (!card) continue;
+          results.push(grantCard(state, card, multi));
+        }
+      }
+      state.stats.packsOpened += packs;
+      if (multi) state.stats.multiPacksOpened += 1;
+      var masters = checkMaster(state);
+      var unlocked = checkAchievements(state);
+      return {
+        ok: true, cards: results, price: price, multi: multi, packs: packs,
+        epicPlus: results.filter(function (r) { return isEpic(r.rarity); }).length,
+        newCount: results.filter(function (r) { return r.isNew; }).length,
+        masters: masters, achievements: unlocked
+      };
+    }
+
+    function isEpic(rarityId) {
+      return (econ.epicRarities || []).indexOf(rarityId) >= 0;
+    }
+
+    function grantCard(state, card, viaMulti) {
+      var entry = state.collection[card.id];
+      var isNew = !entry;
+      var dupMileage = 0;
+      if (!entry) {
+        state.collection[card.id] = { count: 1, star: 1, firstAt: nowFn() };
+      } else {
+        entry.count += 1;
+        dupMileage = duplicateMileage(state, card.rarity);
+        addMileage(state, dupMileage);
+      }
+      state.stats.pulls += 1;
+      state.stats.byRarity[card.rarity] = (state.stats.byRarity[card.rarity] || 0) + 1;
+      return {
+        id: card.id, name: card.name, rarity: card.rarity, art: card.art,
+        isNew: isNew, duplicateMileage: dupMileage, viaMulti: !!viaMulti
+      };
+    }
+
+    function openTutorialPack(state) {
+      if (state.tutorialDone) return { ok: false, reason: 'done' };
+      var ids = (config.tutorial && config.tutorial.cards) || [];
+      var results = [];
+      ids.forEach(function (id) {
+        var card = cardById[id];
+        if (!card) return;
+        results.push(grantCard(state, card, false));
+      });
+      state.stats.packsOpened += 1;
+      state.tutorialDone = true;
+      state.tutorialStep = 0;
+      return { ok: true, cards: results, achievements: checkAchievements(state), masters: checkMaster(state) };
+    }
+
+    /* ---------- 일일 ---------- */
+
+    function ensureDaily(state, now) {
+      var t = isNum(now) ? now : nowFn();
+      var key = dateKey(t);
+      if (state.daily.date !== key) {
+        state.daily = { date: key, freePacksUsed: 0, freeRefreshesUsed: 0, paidRefreshes: 0 };
+      }
+      return state.daily;
+    }
+
+    function freePacksLeft(state, now) {
+      ensureDaily(state, now);
+      return Math.max(0, econ.dailyFreePacks - state.daily.freePacksUsed);
+    }
+
+    function dailyPackSize(state) {
+      return econ.packSize;
+    }
+
+    function openDailyPack(state, seriesId, now) {
+      ensureDaily(state, now);
+      if (state.daily.freePacksUsed >= econ.dailyFreePacks) return { ok: false, reason: 'used' };
+      var sid = seriesId || state.unlockedSeries[0];
+      if (!cardsOfSeries(sid).length) return { ok: false, reason: 'no-cards' };
+      state.daily.freePacksUsed += 1;
+      var results = [];
+      for (var i = 0; i < econ.packSize; i++) {
+        var rarityId = rollRarity(state, { multi: false });
+        var card = cardForRarity(sid, rarityId);
+        if (card) results.push(grantCard(state, card, false));
+      }
+      state.stats.packsOpened += 1;
+      return { ok: true, cards: results, achievements: checkAchievements(state), masters: checkMaster(state) };
+    }
+
+    /* ---------- 강화 ---------- */
+
+    function starMul(state, cardId) {
+      var e = state.collection[cardId];
+      if (!e) return 0;
+      return econ.starMultipliers[e.star - 1] || 1;
+    }
+
+    function starCost(state, cardId) {
+      var c = cardById[cardId];
+      var e = state.collection[cardId];
+      if (!c || !e) return null;
+      if (e.star >= econ.starMultipliers.length) return null;
+      var base = rarityById[c.rarity].mileage * econ.starCostFactor * e.star;
+      return Math.max(1, Math.round(base * (1 - costDiscount(state))));
+    }
+
+    function upgradeStar(state, cardId) {
+      var e = state.collection[cardId];
+      if (!e) return { ok: false, reason: 'not-owned' };
+      var cost = starCost(state, cardId);
+      if (cost === null) return { ok: false, reason: 'max' };
+      if (state.mileage < cost) return { ok: false, reason: 'mileage', need: cost };
+      state.mileage -= cost;
+      state.stats.mileageSpent += cost;
+      e.star += 1;
+      return { ok: true, star: e.star, cost: cost, multiplier: starMul(state, cardId) };
+    }
+
+    function upgradeCostOf(state, id) {
+      var u = upgradeById[id];
+      if (!u) return null;
+      var lv = upgradeLevel(state, id);
+      if (lv >= u.maxLevel) return null;
+      return Math.round(u.baseCost * Math.pow(u.costGrowth, lv));
+    }
+
+    function buyUpgrade(state, id) {
+      var u = upgradeById[id];
+      if (!u) return { ok: false, reason: 'unknown' };
+      var cost = upgradeCostOf(state, id);
+      if (cost === null) return { ok: false, reason: 'max' };
+      var cur = u.currency === 'mileage' ? state.mileage : state.points;
+      if (cur < cost) return { ok: false, reason: u.currency, need: cost };
+      if (u.currency === 'mileage') { state.mileage -= cost; state.stats.mileageSpent += cost; }
+      else { state.points -= cost; state.stats.pointsSpent += cost; }
+      state.upgrades[id] = upgradeLevel(state, id) + 1;
+      return { ok: true, level: state.upgrades[id], cost: cost };
+    }
+
+    /* ---------- 도감 ---------- */
+
+    function seriesStats(state, seriesId) {
+      var list = cardsOfSeries(seriesId);
+      var owned = list.filter(function (c) { return !!state.collection[c.id]; }).length;
+      var total = list.length;
+      return {
+        seriesId: seriesId,
+        owned: owned,
+        total: total,
+        rate: total ? owned / total : 0,
+        complete: total > 0 && owned === total,
+        mastered: !!state.master[seriesId]
+      };
+    }
+
+    function collectionContribution(state, cardId) {
+      var c = cardById[cardId];
+      var e = state.collection[cardId];
+      if (!c || !e) return 0;
+      var r = rarityById[c.rarity];
+      return r.points * (e.star - 1) * (econ.starMultipliers[e.star - 1] || 1) / 1; // 표시용: 성급으로 오른 몫
+    }
+
+    function cardContribution(state, cardId) {
+      var c = cardById[cardId];
+      var e = state.collection[cardId];
+      if (!c || !e) return 0;
+      var r = rarityById[c.rarity];
+      return r.points * (econ.starMultipliers[e.star - 1] || 1);
+    }
+
+    // 시리즈 100% 완성 → 영구 마스터 보너스. 한 번 얻으면 데이터가 늘어도 회수되지 않는다.
+    function checkMaster(state, now) {
+      var granted = [];
+      series.forEach(function (s) {
+        if (state.master[s.id]) return;
+        var st = seriesStats(state, s.id);
+        if (!st.complete) return;
+        var raceSet = {};
+        cardsOfSeries(s.id).forEach(function (c) { raceSet[c.race] = true; });
+        state.master[s.id] = {
+          title: (s.master && s.master.title) || s.name,
+          raceMultiplier: (s.master && s.master.raceMultiplier) || econ.masterRaceMultiplier,
+          encyclopediaPct: (s.master && s.master.encyclopediaPct) || econ.encyclopediaPctPerSeries,
+          races: Object.keys(raceSet),
+          at: isNum(now) ? now : nowFn()
+        };
+        granted.push({ seriesId: s.id, name: s.name, title: state.master[s.id].title, races: state.master[s.id].races });
+      });
+      return granted;
+    }
+
+    function toggleDisplay(state, cardId) {
+      var i = state.displayed.indexOf(cardId);
+      if (i >= 0) { state.displayed.splice(i, 1); return { ok: true, displayed: false }; }
+      if (!state.collection[cardId]) return { ok: false, reason: 'not-owned' };
+      if (state.displayed.length >= 3) return { ok: false, reason: 'full' };
+      state.displayed.push(cardId);
+      return { ok: true, displayed: true };
+    }
+
+    /* ---------- 업적 ---------- */
+
+    function achievementProgress(state, a) {
+      var maxRate = 0;
+      series.forEach(function (s) { maxRate = Math.max(maxRate, seriesStats(state, s.id).rate); });
+      switch (a.type) {
+        case 'packsOpened': return { cur: state.stats.packsOpened, target: a.target };
+        case 'multiPacks': return { cur: state.stats.multiPacksOpened, target: a.target };
+        case 'seriesRate': return { cur: maxRate, target: a.target, pct: true };
+        case 'seriesComplete': return { cur: Object.keys(state.master).length, target: a.target };
+        case 'raceCollected': {
+          var owned = 0;
+          Object.keys(state.collection).forEach(function (id) {
+            var c = cardById[id];
+            if (c && c.race === a.race) owned += 1;
+          });
+          return { cur: owned, target: a.target };
+        }
+        default: return { cur: 0, target: a.target };
+      }
+    }
+
+    function checkAchievements(state, now) {
+      var unlocked = [];
+      achievements.forEach(function (a) {
+        if (state.achievements[a.id]) return;
+        var p = achievementProgress(state, a);
+        if (p.cur >= p.target) {
+          state.achievements[a.id] = isNum(now) ? now : nowFn();
+          var rw = a.reward || {};
+          if (rw.points) { state.points += rw.points; state.stats.pointsEarned += rw.points; }
+          if (rw.mileage) addMileage(state, rw.mileage);
+          unlocked.push({ id: a.id, name: a.name, reward: rw, gold: !!a.gold });
+        }
+      });
+      return unlocked;
+    }
+
+    /* ---------- 상점 ---------- */
+
+    function futureStatus(state, f) {
+      var target = f.unlock && seriesById[f.unlock.series] ? seriesStats(state, f.unlock.series) : null;
+      var rate = target ? target.rate : 0;
+      var need = f.unlock ? f.unlock.rate : 0;
+      var hasCards = DATA.cards.some(function (c) { return c.seriesId === f.id; });
+      return {
+        id: f.id, name: f.name, tier: f.tier, hint: f.hint, cost: f.costMileage,
+        conditionRate: rate, needRate: need, conditionMet: rate >= need,
+        hasCards: hasCards, unlocked: state.unlockedSeries.indexOf(f.id) >= 0,
+        unlockable: hasCards && rate >= need && state.unlockedSeries.indexOf(f.id) < 0
+      };
+    }
+
+    function unlockSeries(state, seriesId) {
+      var f = futureSeries.filter(function (x) { return x.id === seriesId; })[0];
+      if (!f) {
+        if (seriesById[seriesId]) return { ok: true, already: true };
+        return { ok: false, reason: 'unknown' };
+      }
+      var st = futureStatus(state, f);
+      if (st.unlocked) return { ok: false, reason: 'unlocked' };
+      if (!st.conditionMet) return { ok: false, reason: 'condition', hint: f.hint };
+      if (!st.hasCards) return { ok: false, reason: 'no-cards', hint: f.hint };
+      if (state.mileage < f.costMileage) return { ok: false, reason: 'mileage', need: f.costMileage };
+      state.mileage -= f.costMileage;
+      state.stats.mileageSpent += f.costMileage;
+      state.unlockedSeries.push(seriesId);
+      return { ok: true, cost: f.costMileage };
+    }
+
+    function marketRarityPool() {
+      // 실제 카드가 있는 등급만 매물로 나온다(신화 카드를 데이터에 추가하면 자동 등장).
+      var present = {};
+      cards.forEach(function (c) { present[c.rarity] = true; });
+      return rarities.filter(function (r) { return present[r.id]; });
+    }
+
+    function marketPrice(state, rarityId) {
+      var r = rarityById[rarityId];
+      if (!r) return 0;
+      var martOff = 0;
+      if (races.construct) {
+        var c = raceValue(state, 'construct');
+        if (c > 0) martOff = c / 100;
+      }
+      martOff = clamp(martOff, 0, econ.martDiscountCap);
+      return Math.max(1, Math.round(r.marketPrice * (market.priceMultiplier || 1) * (1 - martOff)));
+    }
+
+    function generateMarket(state, now) {
+      var t = isNum(now) ? now : nowFn();
+      var pool = marketRarityPool();
+      var weights = pool.map(function (r) { return (market.rarityWeights && market.rarityWeights[r.id]) || 0.001; });
+      var total = weights.reduce(function (a, b) { return a + b; }, 0);
+      var count = market.slotCountMin + Math.floor(rnd() * (market.slotCountMax - market.slotCountMin + 1));
+      var slots = [];
+      var guard = 0;
+      while (slots.length < count && guard < 100) {
+        guard += 1;
+        var roll = rnd() * total;
+        var acc = 0, chosen = pool[0];
+        for (var i = 0; i < pool.length; i++) { acc += weights[i]; if (roll < acc) { chosen = pool[i]; break; } }
+        var card = cardForRarity(state.unlockedSeries[0], chosen.id);
+        if (!card) continue;
+        slots.push({ cardId: card.id, rarity: chosen.id, price: marketPrice(state, chosen.id) });
+      }
+      state.market = {
+        slots: slots,
+        generatedAt: t,
+        nextAutoAt: t + (market.autoRefreshHours || 24) * 3600 * 1000
+      };
+      return state.market.slots;
+    }
+
+    function ensureMarket(state, now) {
+      var t = isNum(now) ? now : nowFn();
+      if (!state.market.slots || !state.market.slots.length || !state.market.nextAutoAt || state.market.nextAutoAt <= t) {
+        return generateMarket(state, t);
+      }
+      return state.market.slots;
+    }
+
+    function refreshInfo(state, now) {
+      ensureDaily(state, now);
+      var free = Math.max(0, (market.freeRefreshesPerDay || 1) - state.daily.freeRefreshesUsed);
+      var paidLeft = Math.max(0, (market.maxPaidRefreshes || 5) - state.daily.paidRefreshes);
+      var cost = Math.round(market.paidRefreshBaseCost * Math.pow(market.paidRefreshGrowth || 1.6, state.daily.paidRefreshes));
+      return { freeLeft: free, paidLeft: paidLeft, paidCost: cost, totalLeft: free + paidLeft };
+    }
+
+    function refreshMarket(state, now) {
+      var t = isNum(now) ? now : nowFn();
+      ensureDaily(state, t);
+      var info = refreshInfo(state, t);
+      if (info.freeLeft > 0) {
+        state.daily.freeRefreshesUsed += 1;
+        generateMarket(state, t);
+        return { ok: true, free: true, price: 0 };
+      }
+      if (info.paidLeft <= 0) return { ok: false, reason: 'limit' };
+      if (state.mileage < info.paidCost) return { ok: false, reason: 'mileage', need: info.paidCost };
+      state.mileage -= info.paidCost;
+      state.stats.mileageSpent += info.paidCost;
+      state.daily.paidRefreshes += 1;
+      generateMarket(state, t);
+      return { ok: true, free: false, price: info.paidCost };
+    }
+
+    function buyMarketItem(state, index) {
+      var item = state.market.slots[index];
+      if (!item) return { ok: false, reason: 'gone' };
+      var card = cardById[item.cardId];
+      if (!card) return { ok: false, reason: 'gone' };
+      if (state.mileage < item.price) return { ok: false, reason: 'mileage', need: item.price };
+      state.mileage -= item.price;
+      state.stats.mileageSpent += item.price;
+      var res = grantCard(state, card, false);
+      res.price = item.price;
+      state.market.slots.splice(index, 1);
+      return { ok: true, card: res, achievements: checkAchievements(state), masters: checkMaster(state) };
+    }
+
+    /* ---------- 확장/내보내기 ---------- */
+
+    function cardKey(cardId) { return cardId; }
+    function getCard(id) { return cardById[id] || null; }
+    function getSeries(id) { return seriesById[id] || null; }
+    function getRarity(id) { return rarityById[id] || null; }
+    function allCards() { return cards.slice(); }
+    function allSeries() { return series.slice(); }
+    function allRaces() { return races; }
+
+    function lockedSeriesList(state) {
+      return futureSeries.map(function (f) { return futureStatus(state, f); });
+    }
+
+    function dailyInfo(state, now) {
+      var t = isNum(now) ? now : nowFn();
+      ensureDaily(state, t);
+      var left = Math.max(0, econ.dailyFreePacks - state.daily.freePacksUsed);
+      return { freePacksLeft: left, freePacksTotal: econ.dailyFreePacks, date: state.daily.date };
+    }
+
+    return {
+      data: DATA, config: config, econ: econ,
+      defaultState: defaultState, load: load, save: save, normalize: normalize,
+      pointsPerSecond: pointsPerSecond, offlinePreview: offlinePreview, offlineMaxHours: offlineMaxHours,
+      settleOffline: settleOffline, claimOffline: claimOffline, tick: tick,
+      raceValue: raceValue, raceRaw: raceRaw, traitSummary: traitSummary, raceInfo: raceInfo,
+      rarityWeights: rarityWeights, rollRarity: rollRarity, cardForRarity: cardForRarity,
+      packPrice: packPrice, costDiscount: costDiscount, openPack: openPack, openTutorialPack: openTutorialPack,
+      openDailyPack: openDailyPack, dailyInfo: dailyInfo, freePacksLeft: freePacksLeft,
+      starCost: starCost, starMul: starMul, upgradeStar: upgradeStar,
+      upgradeCostOf: upgradeCostOf, buyUpgrade: buyUpgrade, upgradeLevel: upgradeLevel,
+      seriesStats: seriesStats, checkMaster: checkMaster, masterList: masterList, encyclopediaMultiplier: encyclopediaMultiplier,
+      toggleDisplay: toggleDisplay, cardContribution: cardContribution, collectionContribution: collectionContribution,
+      achievements: achievements, achievementProgress: achievementProgress, checkAchievements: checkAchievements,
+      lockedSeriesList: lockedSeriesList, unlockSeries: unlockSeries, futureStatus: futureStatus,
+      marketPrice: marketPrice, generateMarket: generateMarket, ensureMarket: ensureMarket,
+      refreshMarket: refreshMarket, refreshInfo: refreshInfo, buyMarketItem: buyMarketItem,
+      getCard: getCard, getSeries: getSeries, getRarity: getRarity,
+      allCards: allCards, allSeries: allSeries, allRaces: allRaces,
+      mulberry32: mulberry32, dateKey: dateKey, duplicateMileage: duplicateMileage,
+      isEpic: isEpic, rarityById: rarityById, seriesById: seriesById
+    };
+  }
+
+  return { createEngine: createEngine, mulberry32: mulberry32, SAVE_VERSION: SAVE_VERSION };
+});

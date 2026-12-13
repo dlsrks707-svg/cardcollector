@@ -1,0 +1,14 @@
+# 빌드 산출물
+.gradle/
+build/
+app/build/
+*.iml
+.idea/
+local.properties
+
+# 원본 아트(1024×1536 PNG, 약 14MB)는 저장소에 올리지 않습니다.
+# APK 에 들어가는 WebP 는 app/src/main/assets/cards/ 에 있습니다.
+art/raw/
+
+# 실행 로그
+*.log

@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1a0f07">
+<title>시작의 선술집</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+
+  <header class="topbar">
+    <button class="brand" data-action="tab" data-tab="home" aria-label="선술집 탁자(홈)으로">
+      <span class="brand-mark" aria-hidden="true">🍺</span>
+      <div class="brand-text">
+        <h1>시작의 선술집</h1>
+        <p id="brandSub">양피지 대백과 · v1.0.0</p>
+      </div>
+    </button>
+    <div class="wallet">
+      <div class="coin points" title="포인트">
+        <span class="coin-ic">◈</span>
+        <span class="coin-body"><b id="pointsValue">0</b><small id="rateValue">+2.0 /초</small></span>
+      </div>
+      <div class="coin mileage" title="마일리지">
+        <span class="coin-ic">✦</span>
+        <span class="coin-body"><b id="mileageValue">0</b><small>마일리지</small></span>
+      </div>
+    </div>
+  </header>
+
+  <main id="screens">
+
+    <section class="screen active" id="screen-home" aria-label="홈">
+      <div class="hero">
+        <div class="candle candle-left" aria-hidden="true"><i class="flame"></i><i class="wax"></i></div>
+        <div class="candle candle-right" aria-hidden="true"><i class="flame"></i><i class="wax"></i></div>
+        <div class="hero-inner">
+          <p class="eyebrow">선술집의 탁자</p>
+          <div class="idle-panel">
+            <span class="idle-label">쌓인 방치 포인트</span>
+            <strong class="idle-num" id="homePoints">0</strong>
+            <span class="idle-rate" id="homeRate">+2.0 포인트 / 초</span>
+          </div>
+          <div id="offlineBanner"></div>
+        </div>
+        <div class="table-edge" aria-hidden="true"></div>
+      </div>
+
+      <div class="panel display-panel">
+        <div class="panel-head">
+          <h2>탁자 위의 얼굴들</h2>
+          <span class="hint" id="displayHint">도감에서 카드를 골라 진열할 수 있다 (최대 3장)</span>
+        </div>
+        <div class="display-row" id="displayRow"></div>
+      </div>
+
+      <div class="panel tom-panel">
+        <img class="tom-face" src="cards/tom.webp" alt="톰">
+        <div class="bubble">
+          <p id="tomLine">한 잔 하지. 모험은 그다음이야.</p>
+          <span class="bubble-tail"></span>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>선술집 현황</h2></div>
+        <div class="stat-grid" id="homeStats"></div>
+        <div class="trait-list" id="traitList"></div>
+      </div>
+
+      <div class="panel" id="sealPanel">
+        <div class="panel-head"><h2>금장 인장</h2><span class="hint">시리즈 100% 완성의 증표</span></div>
+        <div class="seal-row" id="sealRow"></div>
+      </div>
+    </section>
+
+    <section class="screen" id="screen-packs" aria-label="카드팩">
+      <div class="screen-head">
+        <h2>카드팩</h2>
+        <p class="sub">해금된 종족의 팩을 열어 대백과를 채운다</p>
+      </div>
+      <div id="packHero"></div>
+      <div class="panel daily-panel">
+        <div class="panel-head"><h2>선술집 주인의 선물</h2><span class="pill" id="dailyPill">오늘 1회</span></div>
+        <p class="hint" id="dailyText">하루 한 번, 무료로 기본 팩을 받는다.</p>
+        <div class="btn-row"><button class="btn gold" data-action="daily-pack" id="dailyBtn">무료 팩 받기</button></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>수집 업적 게시판</h2><span class="hint" id="achCount"></span></div>
+        <div id="achList" class="ach-list"></div>
+      </div>
+      <p class="foot-note">확률표는 1장 기준 N 45% · C 28% · UC 15% · R 7% · SR 3.2% · EP 1.3% · L 0.45% · M 0.05%.</p>
+    </section>
+
+    <section class="screen" id="screen-codex" aria-label="도감">
+      <div class="screen-head">
+        <h2>양피지 대백과</h2>
+        <p class="sub">모은 카드가 저절로 꽂히는 책</p>
+      </div>
+      <div class="bookmarks" id="bookmarks"></div>
+      <div id="codexBody"></div>
+    </section>
+
+    <section class="screen" id="screen-upgrade" aria-label="카드 업그레이드">
+      <div class="screen-head">
+        <h2>카드 업그레이드</h2>
+        <p class="sub">마일리지로 카드를 벼리고, 선술집 자체를 키운다</p>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>선술집 공용 업그레이드</h2></div>
+        <div id="commonUpgrades"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>보유 카드 강화</h2><span class="hint">★3부터 광택, ★5에서 금박</span></div>
+        <div id="starUpgrades"></div>
+      </div>
+    </section>
+
+    <section class="screen" id="screen-shop" aria-label="마일리지 상점">
+      <div class="screen-head">
+        <h2>특별한 상인의 상점</h2>
+        <p class="sub">후드를 쓴 상인이 보따리를 풀어 놓았다</p>
+      </div>
+      <div class="panel merchant-panel">
+        <div class="merchant-line">
+          <span class="merchant-face" aria-hidden="true">🧙</span>
+          <p id="merchantLine">“마일리지만 있으면, 없는 것도 있게 해 주지.”</p>
+        </div>
+        <div id="marketRefresh"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>미확인 카드팩 해금</h2></div>
+        <div id="lockedPacks"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>암시장 매물</h2><span class="hint" id="marketHint"></span></div>
+        <div id="marketSlots" class="market-slots"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>상인의 비법</h2><span class="hint">업그레이드 탭과 같은 수치</span></div>
+        <div id="shopSecrets"></div>
+      </div>
+    </section>
+
+  </main>
+
+  <nav class="tabbar" aria-label="주요 탭">
+    <button class="tab" data-action="tab" data-tab="packs">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v14H5zM5 9h14M9 5v4"/><circle cx="15" cy="15" r="2"/></svg>
+      <span>카드팩</span>
+    </button>
+    <button class="tab" data-action="tab" data-tab="codex">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5c3-1 5-1 8 1 3-2 5-2 8-1v13c-3-1-5-1-8 1-3-2-5-2-8-1V5zM12 6v13"/></svg>
+      <span>도감</span>
+    </button>
+    <button class="tab" data-action="tab" data-tab="upgrade">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.4 5.3 5.6.7-4.2 3.9 1.1 5.6L12 15.8 7.1 18.5l1.1-5.6L4 9l5.6-.7L12 3z"/></svg>
+      <span>업그레이드</span>
+    </button>
+    <button class="tab" data-action="tab" data-tab="shop">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h16l-1.2 10H5.2L4 9zM8 9V7a4 4 0 0 1 8 0v2"/></svg>
+      <span>상점</span>
+    </button>
+  </nav>
+</div>
+
+<div id="modalRoot"></div>
+<div id="toastRoot" class="toast-root" aria-live="polite"></div>
+<div id="tutorialRoot"></div>
+
+<script src="js/data.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,376 @@
+/*
+ * 시작의 선술집 — 화면(UI) 동작 테스트 (jsdom)
+ * 실행: node tests/ui.test.js
+ */
+'use strict';
+
+var path = require('path');
+var fs = require('fs');
+var assert = require('assert');
+
+var ROOT = path.join(__dirname, '..');
+var ASSETS = path.join(ROOT, 'app', 'src', 'main', 'assets');
+
+var JSDOM = null;
+['/workspace/.build/uitest/node_modules', path.join(ROOT, 'node_modules')].some(function (p) {
+  try { JSDOM = require(path.join(p, 'jsdom')).JSDOM; return true; } catch (e) { return false; }
+});
+if (!JSDOM) {
+  console.error('jsdom 을 찾을 수 없습니다.');
+  process.exit(2);
+}
+
+var HTML = fs.readFileSync(path.join(ASSETS, 'index.html'), 'utf8');
+var DATA_SRC = fs.readFileSync(path.join(ASSETS, 'js', 'data.js'), 'utf8');
+var ENGINE_SRC = fs.readFileSync(path.join(ASSETS, 'js', 'engine.js'), 'utf8');
+var APP_SRC = fs.readFileSync(path.join(ASSETS, 'js', 'app.js'), 'utf8');
+var SAVE_KEY = 'tavern.save.v1';
+
+var passed = 0, failed = 0, failures = [], queue = [];
+function test(name, fn) { queue.push({ name: name, fn: fn }); }
+function eq(a, b, msg) { assert.strictEqual(a, b, msg); }
+function ok(c, msg) { assert.ok(c, msg); }
+
+function boot(save) {
+  var errors = [];
+  var dom = new JSDOM(HTML, {
+    url: 'https://appassets.androidplatform.net/assets/index.html',
+    runScripts: 'outside-only',
+    pretendToBeVisual: true
+  });
+  var w = dom.window;
+  w.addEventListener('error', function (e) { errors.push(String(e.message)); });
+  var origError = w.console.error;
+  w.console.error = function () { errors.push(Array.prototype.join.call(arguments, ' ')); };
+  w.localStorage.clear();
+  if (save) w.localStorage.setItem(SAVE_KEY, save);
+  w.eval(DATA_SRC);
+  w.eval(ENGINE_SRC);
+  w.eval(APP_SRC);
+  return { dom: dom, w: w, d: w.document, errors: errors };
+}
+
+function click(w, sel) {
+  var el = w.document.querySelector(sel);
+  assert.ok(el, 'clickable not found: ' + sel);
+  el.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true }));
+  return el;
+}
+
+function saved(w) { return JSON.parse(w.localStorage.getItem(SAVE_KEY)); }
+function text(w, sel) { var e = w.document.querySelector(sel); return e ? e.textContent.trim() : null; }
+function close(x) { try { x.dom.window.close(); } catch (e) { /* noop */ } }
+
+/* ---------- 테스트 ---------- */
+
+test('첫 실행: 튜토리얼이 뜨고 시작 포인트가 보인다', function () {
+  var x = boot();
+  ok(x.d.querySelector('.tutorial-layer'), '튜토리얼 레이어가 있어야 함');
+  ok(text(x.w, '.tutorial-top p').indexOf('시작의 선술집') >= 0, '톰의 소개 대사');
+  eq(text(x.w, '#pointsValue'), '120');
+  eq(text(x.w, '#mileageValue'), '0');
+  eq(x.d.querySelectorAll('.tab').length, 4);
+  eq(x.d.querySelector('.screen.active').id, 'screen-home');
+  eq(x.errors.length, 0, '스크립트 오류 없음: ' + x.errors.join('|'));
+  close(x);
+});
+
+test('홈: 진열 자리 3개·종족 특성 4줄·금장 자리', function () {
+  var x = boot();
+  eq(x.d.querySelectorAll('#displayRow .slot').length, 3);
+  eq(x.d.querySelectorAll('#traitList .trait-row').length, 4);
+  ok(x.d.querySelectorAll('#sealRow .seal').length >= 1);
+  ok(text(x.w, '#homeRate').indexOf('/ 초') >= 0);
+  close(x);
+});
+
+test('튜토리얼: 확정 5장 개봉 → 도감 → 홈 → 상점 → 자유 플레이', function () {
+  var x = boot();
+  click(x.w, '[data-action="tut-pack"]');
+  ok(x.d.querySelector('.modal'), '개봉 모달');
+  eq(x.d.querySelectorAll('.reveal-card').length, 5);
+  click(x.w, '[data-action="reveal-skip"]');
+  ok(text(x.w, '#revealSummary').indexOf('새 카드') >= 0, '요약 표시');
+  click(x.w, '[data-action="reveal-done"]');
+  ok(!x.d.querySelector('.modal'), '모달 닫힘');
+  ok(x.d.querySelector('.tutorial-layer'), '튜토리얼 2단계');
+  ok(text(x.w, '.tutorial-top p').indexOf('대백과') >= 0);
+  var st = saved(x.w);
+  eq(st.tutorialDone, true);
+  eq(Object.keys(st.collection).length, 5);
+
+  click(x.w, '[data-action="tut-codex"]');
+  eq(x.d.querySelector('.screen.active').id, 'screen-codex');
+  eq(x.d.querySelectorAll('.grid-cards .card').length, 7);
+  eq(x.d.querySelectorAll('.grid-cards .card.unknown').length, 2);
+
+  click(x.w, '[data-action="tut-home"]');
+  eq(x.d.querySelector('.screen.active').id, 'screen-home');
+  click(x.w, '[data-action="tut-shop"]');
+  eq(x.d.querySelector('.screen.active').id, 'screen-shop');
+  click(x.w, '[data-action="tut-end"]');
+  ok(!x.d.querySelector('.tutorial-layer'), '튜토리얼 종료');
+  eq(saved(x.w).tutorialStep, -1);
+  close(x);
+});
+
+test('도감: 카드 상세에 로어·한 줄 대사·획득 수·종족명이 보인다', function () {
+  var x = boot();
+  click(x.w, '[data-action="tut-pack"]');
+  click(x.w, '[data-action="reveal-skip"]');
+  click(x.w, '[data-action="reveal-done"]');
+  click(x.w, '[data-action="tut-skip"]');
+  click(x.w, '[data-action="tab"][data-tab="codex"]');
+  var card = x.d.querySelector('.grid-cards .card:not(.unknown)');
+  ok(card, '보유 카드 타일 존재');
+  card.dispatchEvent(new x.w.MouseEvent('click', { bubbles: true }));
+  ok(x.d.querySelector('.detail-lore'), '로어 블록');
+  ok(x.d.querySelector('.detail-quote'), '한 줄 대사');
+  ok(x.d.body.textContent.indexOf('획득') >= 0);
+  ok(x.d.body.textContent.indexOf('의 로어') >= 0, '종족 로어 제목');
+  close(x);
+});
+
+test('도감: 보유 카드를 탁자에 진열하고 해제할 수 있다', function () {
+  var x = boot();
+  click(x.w, '[data-action="tut-pack"]');
+  click(x.w, '[data-action="reveal-skip"]');
+  click(x.w, '[data-action="reveal-done"]');
+  click(x.w, '[data-action="tut-skip"]');
+  click(x.w, '[data-action="tab"][data-tab="codex"]');
+  var owned = x.d.querySelector('.grid-cards .card:not(.unknown)');
+  ok(owned, '보유 카드 타일');
+  owned.dispatchEvent(new x.w.MouseEvent('click', { bubbles: true }));
+  click(x.w, '[data-action="display-toggle"]');
+  var st = saved(x.w);
+  eq(st.displayed.length, 1);
+  click(x.w, '[data-action="tab"][data-tab="home"]');
+  ok(x.d.querySelector('#displayRow .slot.filled'), '탁자에 진열됨');
+  close(x);
+});
+
+test('카드팩: 가격 표시와 1팩 개봉, 새 카드 등록', function () {
+  var x = boot();
+  click(x.w, '[data-action="tut-pack"]');
+  click(x.w, '[data-action="reveal-skip"]');
+  click(x.w, '[data-action="reveal-done"]');
+  click(x.w, '[data-action="tut-skip"]');
+  click(x.w, '[data-action="tab"][data-tab="packs"]');
+  ok(x.d.querySelector('.pack-hero').textContent.indexOf('시작의 선술집') >= 0);
+  ok(x.d.querySelector('.pack-hero').textContent.indexOf('10팩') >= 0);
+  var before = saved(x.w).stats.packsOpened;
+  click(x.w, '[data-action="open-pack"][data-multi="0"]');
+  ok(x.d.querySelector('.modal'), '개봉 모달');
+  eq(x.d.querySelectorAll('.reveal-card').length, 5);
+  eq(saved(x.w).stats.packsOpened, before + 1);
+  close(x);
+});
+
+test('업적 게시판: 6개 항목과 진행 바', function () {
+  var x = boot();
+  click(x.w, '[data-action="tut-skip"]');
+  click(x.w, '[data-action="tab"][data-tab="packs"]');
+  eq(x.d.querySelectorAll('#achList .ach').length, 6);
+  ok(x.d.querySelectorAll('#achList .ach-bar i').length === 6);
+  close(x);
+});
+
+test('업그레이드: 공용 5종과 보유 카드 강화 목록', function () {
+  var x = boot();
+  click(x.w, '[data-action="tut-pack"]');
+  click(x.w, '[data-action="reveal-skip"]');
+  click(x.w, '[data-action="reveal-done"]');
+  click(x.w, '[data-action="tut-skip"]');
+  click(x.w, '[data-action="tab"][data-tab="upgrade"]');
+  eq(x.d.querySelectorAll('#commonUpgrades .upg').length, 5);
+  eq(x.d.querySelectorAll('#starUpgrades .star-row').length, 5);
+  var st = saved(x.w);
+  st.points = 10000;
+  x.w.localStorage.setItem(SAVE_KEY, JSON.stringify(st));
+  var x2 = boot(x.w.localStorage.getItem(SAVE_KEY));
+  click(x2.w, '[data-action="tab"][data-tab="upgrade"]');
+  var btn = x2.d.querySelector('[data-action="buy-upgrade"][data-id="host"]');
+  ok(!btn.disabled, '포인트가 있으면 구매 가능');
+  btn.dispatchEvent(new x2.w.MouseEvent('click', { bubbles: true }));
+  eq(saved(x2.w).upgrades.host, 1);
+  ok(text(x2.w, '#pointsValue') !== '10000');
+  close(x2);
+  close(x);
+});
+
+test('상점: 암시장 3~4칸·새로고침·상인의 비법 3종', function () {
+  var x = boot();
+  click(x.w, '[data-action="tut-skip"]');
+  click(x.w, '[data-action="tab"][data-tab="shop"]');
+  var n = x.d.querySelectorAll('#marketSlots .market-item').length;
+  ok(n >= 3 && n <= 4, '암시장 칸 수: ' + n);
+  eq(x.d.querySelectorAll('#shopSecrets .upg').length, 3);
+  ok(x.d.querySelector('#lockedPacks').textContent.indexOf('미확인 카드팩') >= 0);
+  ok(x.d.querySelector('#lockedPacks').textContent.indexOf('수집 조건') >= 0);
+  var before = saved(x.w).daily.freeRefreshesUsed;
+  click(x.w, '[data-action="market-refresh"]');
+  eq(saved(x.w).daily.freeRefreshesUsed, before + 1);
+  close(x);
+});
+
+test('상점: 매물 구매에 마일리지가 필요하고 소모된다', function () {
+  var x = boot();
+  click(x.w, '[data-action="tut-skip"]');
+  var st = saved(x.w);
+  st.mileage = 100000;
+  x.w.localStorage.setItem(SAVE_KEY, JSON.stringify(st));
+  var x2 = boot(x.w.localStorage.getItem(SAVE_KEY));
+  click(x2.w, '[data-action="tab"][data-tab="shop"]');
+  var item = x2.d.querySelector('[data-action="market-buy"]');
+  var price = JSON.parse(x2.w.localStorage.getItem(SAVE_KEY)).market.slots[0].price;
+  item.dispatchEvent(new x2.w.MouseEvent('click', { bubbles: true }));
+  var after = saved(x2.w);
+  eq(after.mileage, 100000 - price);
+  ok(after.market.slots.length < 4);
+  close(x2);
+  close(x);
+});
+
+test('저장: 앱을 다시 열면 진행 상황이 복원되고 튜토리얼이 반복되지 않는다', function () {
+  var x = boot();
+  click(x.w, '[data-action="tut-pack"]');
+  click(x.w, '[data-action="reveal-skip"]');
+  click(x.w, '[data-action="reveal-done"]');
+  click(x.w, '[data-action="tut-skip"]');
+  var save = x.w.localStorage.getItem(SAVE_KEY);
+  var x2 = boot(save);
+  ok(!x2.d.querySelector('.tutorial-layer'), '튜토리얼이 다시 뜨지 않음');
+  eq(saved(x2.w).tutorialDone, true);
+  eq(Object.keys(saved(x2.w).collection).length, 5);
+  close(x2);
+  close(x);
+});
+
+test('저장: 깨진 저장값이면 새 게임으로 안전하게 시작한다', function () {
+  var x = boot('{broken json');
+  ok(x.d.querySelector('.tutorial-layer'), '튜토리얼부터');
+  eq(text(x.w, '#pointsValue'), '120');
+  eq(x.errors.length, 0);
+  close(x);
+});
+
+test('오프라인: 3시간 뒤 다시 열면 2시간 한도 보상이 대기한다', function () {
+  var x = boot();
+  click(x.w, '[data-action="tut-skip"]');
+  var st = saved(x.w);
+  st.tutorialDone = true;
+  st.points = 0;
+  st.lastSeen = Date.now() - 3 * 3600 * 1000;
+  x.w.localStorage.setItem(SAVE_KEY, JSON.stringify(st));
+  var x2 = boot(x.w.localStorage.getItem(SAVE_KEY));
+  var p = saved(x2.w).pendingOffline;
+  ok(p && p.points > 0, '보상 대기');
+  ok(p.points >= 7200 * 2, '2시간치 이상');
+  ok(x2.d.querySelector('.modal'), '수령 모달');
+  click(x2.w, '[data-action="claim-offline"]');
+  ok(saved(x2.w).pendingOffline === null, '수령 후 비움');
+  ok(saved(x2.w).points > 0);
+  close(x2);
+  close(x);
+});
+
+test('뒤로가기: 모달 닫기 → 탭 홈 → 종료 판정', function () {
+  var x = boot();
+  click(x.w, '[data-action="tut-skip"]');
+  click(x.w, '[data-action="tab"][data-tab="codex"]');
+  click(x.w, '.grid-cards .card');
+  ok(x.d.querySelector('.modal'));
+  eq(x.w.__tavernHandleBack(), true);
+  ok(!x.d.querySelector('.modal'), '모달이 닫힘');
+  eq(x.w.__tavernHandleBack(), true); // 도감 → 홈
+  eq(x.d.querySelector('.screen.active').id, 'screen-home');
+  eq(x.w.__tavernHandleBack(), false); // 홈에서는 앱 종료
+  close(x);
+});
+
+test('탭: 4개 탭 화면과 홈이 각각 렌더링된다', function () {
+  var x = boot();
+  click(x.w, '[data-action="tut-skip"]');
+  ['packs', 'codex', 'upgrade', 'shop'].forEach(function (t) {
+    click(x.w, '[data-action="tab"][data-tab="' + t + '"]');
+    eq(x.d.querySelector('.screen.active').id, 'screen-' + t);
+    ok(x.d.querySelector('#screen-' + t).textContent.length > 20, t + ' 화면 내용');
+  });
+  click(x.w, '[data-action="tab"][data-tab="home"]');
+  eq(x.d.querySelector('.screen.active').id, 'screen-home');
+  close(x);
+});
+
+test('카드 등급 연출: ★5 카드에 홀로그램 클래스가 붙는다', function () {
+  var x = boot();
+  click(x.w, '[data-action="tut-skip"]');
+  var st = saved(x.w);
+  st.collection.goblin = { count: 9, star: 5, firstAt: Date.now() };
+  x.w.localStorage.setItem(SAVE_KEY, JSON.stringify(st));
+  var x2 = boot(x.w.localStorage.getItem(SAVE_KEY));
+  click(x2.w, '[data-action="tab"][data-tab="codex"]');
+  var tile = x2.d.querySelector('.card[data-id="goblin"]');
+  eq(tile.getAttribute('data-star'), '5');
+  click(x2.w, '.card[data-id="goblin"]');
+  ok(x2.d.querySelector('.detail-stars').textContent.indexOf('★★★★★') >= 0);
+  close(x2);
+  close(x);
+});
+
+test('미확인 카드팩: 도감 자물쇠를 누르면 힌트가 보인다', function () {
+  var x = boot();
+  click(x.w, '[data-action="tut-skip"]');
+  click(x.w, '[data-action="tab"][data-tab="codex"]');
+  var locked = x.d.querySelector('[data-action="locked-hint"]');
+  ok(locked, '자물쇠 책갈피');
+  locked.dispatchEvent(new x.w.MouseEvent('click', { bubbles: true }));
+  ok(x.d.querySelector('.modal').textContent.indexOf('봉인') >= 0, '힌트 모달');
+  close(x);
+});
+
+test('앱 오류 없이 5초 타이머를 한 번 돌린다', function (done) {
+  var x = boot();
+  click(x.w, '[data-action="tut-skip"]');
+  var before = saved(x.w).points;
+  setTimeout(function () {
+    try {
+      ok(saved(x.w).points >= before, '포인트가 줄지 않는다');
+      eq(x.errors.length, 0, '오류 없음');
+    } catch (e) { failed++; failures.push({ name: '타이머', err: e }); console.log('FAIL 타이머\n     ' + e.message); }
+    close(x);
+    done();
+  }, 1200);
+});
+
+/* ---------- 실행 ---------- */
+
+(function run() {
+  var i = 0;
+  function next() {
+    if (i >= queue.length) {
+      console.log('\n' + passed + ' passed, ' + failed + ' failed, ' + queue.length + ' total');
+      if (failed) process.exit(1);
+      return;
+    }
+    var t = queue[i++];
+    try {
+      if (t.fn.length > 0) {
+        t.fn(function () {
+          passed += 1;
+          console.log('ok   ' + t.name);
+          next();
+        });
+        return;
+      }
+      t.fn();
+      passed += 1;
+      console.log('ok   ' + t.name);
+    } catch (err) {
+      failed += 1;
+      failures.push({ name: t.name, err: err });
+      console.log('FAIL ' + t.name + '\n     ' + (err && err.message));
+    }
+    next();
+  }
+  next();
+})();

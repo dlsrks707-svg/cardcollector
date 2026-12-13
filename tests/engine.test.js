@@ -1,0 +1,668 @@
+/*
+ * 시작의 선술집 — 게임 로직 단위 테스트 (Node.js, 외부 라이브러리 없음)
+ * 실행: node tests/engine.test.js
+ */
+'use strict';
+
+var path = require('path');
+var fs = require('fs');
+var assert = require('assert');
+
+var ROOT = path.join(__dirname, '..');
+var ASSETS = path.join(ROOT, 'app', 'src', 'main', 'assets');
+var E = require(path.join(ASSETS, 'js', 'engine.js'));
+var DATA = require(path.join(ASSETS, 'js', 'data.js'));
+var CONFIG_JSON = JSON.parse(fs.readFileSync(path.join(ASSETS, 'data', 'config.json'), 'utf8'));
+var CARDS_JSON = JSON.parse(fs.readFileSync(path.join(ASSETS, 'data', 'cards.json'), 'utf8'));
+
+var passed = 0;
+var failed = 0;
+var failures = [];
+var queue = [];
+
+function test(name, fn) { queue.push({ name: name, fn: fn }); }
+function ok(cond, msg) { assert.ok(cond, msg); }
+function eq(a, b, msg) { assert.strictEqual(a, b, msg); }
+function near(a, b, tol, msg) { assert.ok(Math.abs(a - b) <= tol, msg + ' (actual ' + a + ', expected ' + b + ' ±' + tol + ')'); }
+
+function clone(o) { return JSON.parse(JSON.stringify(o)); }
+
+var NOW = new Date(2026, 11, 13, 19, 50, 0).getTime();
+
+function fresh(opts) {
+  var o = opts || {};
+  var data = o.data || DATA;
+  var seed = o.seed === undefined ? 12345 : o.seed;
+  var rnd = E.mulberry32(seed);
+  var engine = E.createEngine(data, { rnd: rnd, now: function () { return o.now || NOW; } });
+  var state = engine.defaultState(o.now || NOW);
+  return { engine: engine, state: state, rnd: rnd };
+}
+
+function own(engine, state, cardId) { state.collection[cardId] = { count: 1, star: 1, firstAt: NOW }; }
+
+/* ---------- 1. 데이터 ---------- */
+
+test('데이터: 등급 8단계이고 확률 합이 100.00%', function () {
+  eq(DATA.config.rarities.length, 8);
+  var sum = DATA.config.rarities.reduce(function (a, r) { return a + r.p; }, 0);
+  near(sum, 100.0, 0.0001);
+  var ids = DATA.config.rarities.map(function (r) { return r.id; }).join(',');
+  eq(ids, 'N,C,UC,R,SR,EP,L,M');
+  var ps = DATA.config.rarities.map(function (r) { return r.p; }).join(',');
+  eq(ps, '45,28,15,7,3.2,1.3,0.45,0.05');
+});
+
+test('데이터: 필수 7종 캐릭터가 모두 있다', function () {
+  var names = DATA.cards.map(function (c) { return c.name; });
+  ['톰', '속임수 도박꾼', '술꾼 도끼전사', '허세 모험가', '소매치기', '투덜거리는 궁수', '무명 마법사'].forEach(function (n) {
+    ok(names.indexOf(n) >= 0, n + ' 카드 누락');
+  });
+  eq(DATA.cards.length, 7);
+  var races = {};
+  DATA.cards.forEach(function (c) { races[c.race] = true; });
+  ['human', 'dwarf', 'monster', 'elf'].forEach(function (r) { ok(races[r], r + ' 종족 카드 없음'); });
+});
+
+test('데이터: 카드마다 종족 로어·한 줄 대사·일러스트가 있고 파일이 존재한다', function () {
+  var total = 0;
+  DATA.cards.forEach(function (c) {
+    ok(DATA.races[c.race] && DATA.races[c.race].lore.length > 20, c.id + ' 종족 로어 부족');
+    ok(c.quote && c.quote.length > 4, c.id + ' 한 줄 대사 누락');
+    ok(c.lore && c.lore.length > 20, c.id + ' 카드 로어 누락');
+    var p = path.join(ASSETS, c.art);
+    ok(fs.existsSync(p), c.id + ' 일러스트 파일 없음: ' + c.art);
+    total += fs.statSync(p).size;
+  });
+  ok(total < 1500 * 1024, '카드 일러스트 총 용량이 1.5MB 미만이어야 함: ' + total);
+});
+
+test('데이터: data.js 가 JSON 원본과 같다 (재생성 필요 없음)', function () {
+  eq(DATA.config.rarities.length, CONFIG_JSON.rarities.length);
+  eq(JSON.stringify(DATA.cards), JSON.stringify(CARDS_JSON.cards));
+  eq(JSON.stringify(DATA.series), JSON.stringify(CARDS_JSON.series));
+  eq(JSON.stringify(DATA.futureSeries), JSON.stringify(CARDS_JSON.futureSeries));
+  eq(JSON.stringify(DATA.config), JSON.stringify(CONFIG_JSON));
+});
+
+test('데이터: 종족 특성은 종족당 1개(단일 수치·한 문장)', function () {
+  Object.keys(DATA.races).forEach(function (id) {
+    var t = DATA.races[id].trait;
+    ok(t.name && t.text && typeof t.perPoint === 'number', id + ' 특성 형식 오류');
+    ok(t.text.indexOf('그리고') < 0 && t.text.indexOf('또한') < 0, id + ' 특성 문장이 두 효과를 잇고 있음');
+    eq((t.text.match(/[.!]/g) || []).length <= 1, true, id + ' 특성 문장이 한 문장이 아님');
+  });
+});
+
+/* ---------- 2. 적립 ---------- */
+
+test('적립: 기본 초당 포인트', function () {
+  var f = fresh();
+  eq(f.engine.pointsPerSecond(f.state), 2.0);
+});
+
+test('적립: 인간 카드를 모으면 기본 획득량이 는다', function () {
+  var f = fresh();
+  var before = f.engine.pointsPerSecond(f.state);
+  own(f.engine, f.state, 'adventurer'); // C 10pt
+  var after = f.engine.pointsPerSecond(f.state);
+  near(after - before, 10 * 0.02, 1e-9);
+  own(f.engine, f.state, 'tom'); // L 320pt
+  near(f.engine.pointsPerSecond(f.state) - before, (10 + 320) * 0.02, 1e-9);
+});
+
+test('적립: 선술집 호객 업그레이드가 초당 획득량을 올린다', function () {
+  var f = fresh();
+  f.state.points = 100000;
+  f.engine.buyUpgrade(f.state, 'host');
+  near(f.engine.pointsPerSecond(f.state), 2.0 + 0.6, 1e-9);
+});
+
+test('적립: tick 은 경과 시간만큼만 주고 10초를 넘겨 세지 않는다', function () {
+  var f = fresh();
+  f.state.points = 0;
+  f.engine.tick(f.state, NOW + 3000);
+  near(f.state.points, 6.0, 1e-6);
+  f.engine.tick(f.state, NOW + 3000 + 60000);
+  near(f.state.points, 6.0 + 20.0, 1e-6);
+});
+
+test('적립: 몬스터 약탈자의 본능이 확률적으로 포인트 대박을 준다', function () {
+  var f = fresh({ seed: 7, rnd: function () { return 0; } });
+  var engine = E.createEngine(DATA, { rnd: function () { return 0; }, now: function () { return NOW; } });
+  var st = engine.defaultState(NOW);
+  own(engine, st, 'goblin'); // N 5pt
+  var before = st.points;
+  var r = engine.tick(st, NOW + 10000);
+  ok(r.jackpot, '대박이 발생해야 함');
+  eq(st.stats.jackpots, 1);
+  ok(st.points > before + engine.pointsPerSecond(st) * 10, '대박 보너스가 더해져야 함');
+  near(r.jackpot.multiplier, 1 + 5 * 0.01, 1e-9);
+});
+
+test('적립: 몬스터 카드가 없으면 대박이 없다', function () {
+  var engine = E.createEngine(DATA, { rnd: function () { return 0; }, now: function () { return NOW; } });
+  var st = engine.defaultState(NOW);
+  var r = engine.tick(st, NOW + 10000);
+  eq(r.jackpot, null);
+});
+
+test('오프라인: 기본 2시간까지만 적립된다', function () {
+  var f = fresh();
+  f.state.lastSeen = NOW - 5 * 3600 * 1000;
+  var p = f.engine.offlinePreview(f.state, NOW);
+  eq(p.capped, true);
+  eq(p.maxHours, 2);
+  eq(p.countedSeconds, 7200);
+  eq(p.points, Math.floor(2 * 7200));
+});
+
+test('오프라인: 주인의 금고로 최대 적립 시간이 늘어난다', function () {
+  var f = fresh();
+  f.state.points = 1000000;
+  for (var i = 0; i < 3; i++) f.engine.buyUpgrade(f.state, 'vault');
+  eq(f.engine.offlineMaxHours(f.state), 5);
+  f.state.lastSeen = NOW - 5 * 3600 * 1000;
+  eq(f.engine.offlinePreview(f.state, NOW).capped, false);
+});
+
+test('오프라인: 정산 후 수령하면 포인트가 더해지고 대기가 비워진다', function () {
+  var f = fresh();
+  f.state.lastSeen = NOW - 3600 * 1000;
+  var pend = f.engine.settleOffline(f.state, NOW);
+  ok(pend && pend.points > 0);
+  var before = f.state.points;
+  var r = f.engine.claimOffline(f.state);
+  eq(r.ok, true);
+  eq(f.state.points, before + r.points);
+  eq(f.state.pendingOffline, null);
+  eq(f.engine.claimOffline(f.state).ok, false);
+});
+
+test('오프라인: 1분 미만은 보상으로 만들지 않는다', function () {
+  var f = fresh();
+  f.state.lastSeen = NOW - 30000;
+  eq(f.engine.settleOffline(f.state, NOW), null);
+  eq(f.state.lastSeen, NOW);
+});
+
+/* ---------- 3. 확률 ---------- */
+
+test('확률: 뽑기 분포가 기본 확률표와 일치한다', function () {
+  var engine = E.createEngine(DATA, { rnd: E.mulberry32(99), now: function () { return NOW; } });
+  var st = engine.defaultState(NOW);
+  var N = 100000;
+  var counts = {};
+  for (var i = 0; i < N; i++) {
+    var id = engine.rollRarity(st, { multi: false });
+    counts[id] = (counts[id] || 0) + 1;
+  }
+  DATA.config.rarities.forEach(function (r) {
+    var share = (counts[r.id] || 0) / N * 100;
+    var tol = r.p >= 7 ? 0.6 : (r.p >= 1 ? 0.25 : (r.p >= 0.4 ? 0.12 : 0.04));
+    near(share, r.p, tol, r.id + ' 확률');
+  });
+});
+
+test('확률: 엘프 행운이 상위 등급 확률을 올린다', function () {
+  function topShare(withElf) {
+    var engine = E.createEngine(DATA, { rnd: E.mulberry32(4242), now: function () { return NOW; } });
+    var st = engine.defaultState(NOW);
+    if (withElf) own(engine, st, 'elf');
+    var N = 120000, top = 0;
+    for (var i = 0; i < N; i++) {
+      var id = engine.rollRarity(st, { multi: false });
+      if (['R', 'SR', 'EP', 'L', 'M'].indexOf(id) >= 0) top += 1;
+    }
+    return top / N * 100;
+  }
+  var base = topShare(false);
+  var luck = topShare(true);
+  ok(luck > base + 0.1, '행운 적용 시 상위 등급 비율이 더 높아야 함: ' + base.toFixed(3) + ' → ' + luck.toFixed(3));
+  near(luck / base, 1 + 80 * 0.05 / 100, 0.02);
+});
+
+test('확률: 10팩 연속 뽑기 보너스가 에픽 이상 확률을 올린다', function () {
+  function epicShare(multi) {
+    var engine = E.createEngine(DATA, { rnd: E.mulberry32(2026), now: function () { return NOW; } });
+    var st = engine.defaultState(NOW);
+    var N = 150000, ep = 0;
+    for (var i = 0; i < N; i++) {
+      var id = engine.rollRarity(st, { multi: multi });
+      if (['EP', 'L', 'M'].indexOf(id) >= 0) ep += 1;
+    }
+    return ep / N * 100;
+  }
+  var single = epicShare(false);
+  var multi = epicShare(true);
+  near(single, 1.8, 0.12, '단발 에픽 이상');
+  ok(multi > single * 1.15, '10팩 보너스가 에픽 이상을 올려야 함: ' + single.toFixed(3) + ' → ' + multi.toFixed(3));
+});
+
+test('확률: 행운의 촛불 업그레이드가 10팩 보너스를 더 올린다', function () {
+  function epicShare(level) {
+    var engine = E.createEngine(DATA, { rnd: E.mulberry32(555), now: function () { return NOW; } });
+    var st = engine.defaultState(NOW);
+    st.upgrades.candle = level;
+    var N = 150000, ep = 0;
+    for (var i = 0; i < N; i++) {
+      if (engine.isEpic(engine.rollRarity(st, { multi: true }))) ep += 1;
+    }
+    return ep / N * 100;
+  }
+  var lv0 = epicShare(0);
+  var lv5 = epicShare(5);
+  ok(lv5 > lv0 + 0.2, '촛불 레벨이 오르면 에픽 이상이 더 늘어야 함: ' + lv0.toFixed(3) + ' → ' + lv5.toFixed(3));
+});
+
+test('확률: 시리즈에 없는 등급이 뽑히면 가장 가까운 등급 카드로 내려간다', function () {
+  var engine = E.createEngine(DATA, { rnd: function () { return 0; }, now: function () { return NOW; } });
+  var st = engine.defaultState(NOW);
+  var m = engine.cardForRarity('tavern_of_beginnings', 'M'); // 신화 카드 없음
+  ok(m, '대체 카드가 있어야 함');
+  eq(m.rarity, 'L');
+});
+
+/* ---------- 4. 카드팩 · 마일리지 ---------- */
+
+test('카드팩: 1팩은 5장이고 새 카드는 도감에 등록된다', function () {
+  var f = fresh({ seed: 11 });
+  f.state.points = 1000;
+  var price = f.engine.packPrice(f.state, false);
+  var r = f.engine.openPack(f.state, 'tavern_of_beginnings', { multi: false });
+  eq(r.ok, true);
+  eq(r.cards.length, 5);
+  eq(f.state.stats.packsOpened, 1);
+  eq(Object.keys(f.state.collection).length, r.newCount);
+  eq(f.state.points, 1000 - price);
+});
+
+test('카드팩: 10팩 연속은 50장이고 연속 뽑기로 기록된다', function () {
+  var f = fresh({ seed: 12 });
+  f.state.points = 100000;
+  var r = f.engine.openPack(f.state, 'tavern_of_beginnings', { multi: true });
+  eq(r.ok, true);
+  eq(r.cards.length, 50);
+  eq(f.state.stats.packsOpened, 10);
+  eq(f.state.stats.multiPacksOpened, 1);
+});
+
+test('카드팩: 포인트가 모자라면 열리지 않는다', function () {
+  var f = fresh();
+  f.state.points = 10;
+  var r = f.engine.openPack(f.state, 'tavern_of_beginnings', {});
+  eq(r.ok, false);
+  eq(r.reason, 'points');
+  eq(f.state.stats.packsOpened, 0);
+});
+
+test('카드팩: 중복 카드는 자동으로 마일리지로 바뀐다', function () {
+  var f = fresh({ seed: 13 });
+  f.state.points = 1e9;
+  f.state.collection.elf = { count: 1, star: 1, firstAt: NOW };
+  var before = f.state.mileage;
+  var gotDup = false;
+  for (var i = 0; i < 40 && !gotDup; i++) {
+    var r = f.engine.openPack(f.state, 'tavern_of_beginnings', { multi: true });
+    r.cards.forEach(function (c) { if (c.id === 'elf' && !c.isNew) gotDup = true; });
+  }
+  ok(gotDup, '엘프 SR 중복이 한 번은 나와야 함');
+  ok(f.state.mileage > before, '중복 전환 마일리지가 쌓여야 함');
+  eq(f.state.mileage - before >= f.engine.duplicateMileage(f.state, 'SR'), true);
+});
+
+test('마일리지: 상인의 저울이 중복 전환량을 올린다', function () {
+  var f = fresh();
+  var base = f.engine.duplicateMileage(f.state, 'SR');
+  f.state.upgrades.scale = 5;
+  near(f.engine.duplicateMileage(f.state, 'SR'), Math.round(60 * 1.5), 0.0001);
+  ok(f.engine.duplicateMileage(f.state, 'SR') > base);
+});
+
+test('비용: 드워프 카드가 팩 가격을 할인한다', function () {
+  var f = fresh();
+  eq(f.engine.packPrice(f.state, false), 100);
+  own(f.engine, f.state, 'dwarf'); // UC 20pt → 5%
+  eq(f.engine.packPrice(f.state, false), 95);
+  f.state.collection.dwarf.star = 5; // ×2.5 → 12.5%
+  near(f.engine.packPrice(f.state, false), 100 * (1 - 0.125), 1);
+});
+
+test('비용: 황금 인장 할인은 20%에서 멈춘다', function () {
+  var f = fresh();
+  f.state.upgrades.seal = 10;
+  near(f.engine.packPrice(f.state, false), 80, 0.5);
+  f.state.upgrades.seal = 20; // 데이터상 최대 10레벨
+  near(f.engine.packPrice(f.state, false), 80, 0.5);
+});
+
+test('비용: 10팩은 묶음 할인이 붙는다', function () {
+  var f = fresh();
+  eq(f.engine.packPrice(f.state, true), Math.round(1000 * 0.95));
+});
+
+test('튜토리얼: 확정 5장을 주고 다시 줄 수 없다', function () {
+  var f = fresh();
+  var r = f.engine.openTutorialPack(f.state);
+  eq(r.ok, true);
+  eq(r.cards.length, 5);
+  eq(r.cards.every(function (c) { return c.isNew; }), true);
+  eq(f.state.tutorialDone, true);
+  eq(f.engine.openTutorialPack(f.state).ok, false);
+  var ids = Object.keys(f.state.collection).sort().join(',');
+  eq(ids, DATA.config.tutorial.cards.slice().sort().join(','));
+});
+
+test('일일: 하루 1회 무료 팩, 날짜가 바뀌면 다시 생긴다', function () {
+  var f = fresh();
+  eq(f.engine.freePacksLeft(f.state, NOW), 1);
+  var r = f.engine.openDailyPack(f.state, 'tavern_of_beginnings', NOW);
+  eq(r.ok, true);
+  eq(r.cards.length, 5);
+  eq(f.engine.freePacksLeft(f.state, NOW), 0);
+  eq(f.engine.openDailyPack(f.state, 'tavern_of_beginnings', NOW).ok, false);
+  var tomorrow = NOW + 24 * 3600 * 1000;
+  eq(f.engine.freePacksLeft(f.state, tomorrow), 1);
+});
+
+/* ---------- 5. 강화 ---------- */
+
+test('강화: 성급이 오르면 비용을 내고 배율이 적용된다', function () {
+  var f = fresh();
+  f.state.collection.adventurer = { count: 1, star: 1, firstAt: NOW };
+  f.state.mileage = 100000;
+  var cost = f.engine.starCost(f.state, 'adventurer');
+  eq(cost, 6 * 16 * 1);
+  var before = f.state.mileage;
+  var r = f.engine.upgradeStar(f.state, 'adventurer');
+  eq(r.ok, true);
+  eq(f.state.collection.adventurer.star, 2);
+  eq(f.state.mileage, before - cost);
+  near(f.engine.cardContribution(f.state, 'adventurer'), 10 * 1.2, 1e-9);
+});
+
+test('강화: ★5에서 멈추고 최대 2.5배', function () {
+  var f = fresh();
+  f.state.collection.tom = { count: 1, star: 1, firstAt: NOW };
+  f.state.mileage = 1e9;
+  for (var i = 0; i < 4; i++) eq(f.engine.upgradeStar(f.state, 'tom').ok, true);
+  eq(f.state.collection.tom.star, 5);
+  eq(f.engine.starCost(f.state, 'tom'), null);
+  eq(f.engine.upgradeStar(f.state, 'tom').reason, 'max');
+  near(f.engine.starMul(f.state, 'tom'), 2.5, 1e-9);
+});
+
+test('강화: 마일리지가 모자라면 실패', function () {
+  var f = fresh();
+  f.state.collection.tom = { count: 1, star: 1, firstAt: NOW };
+  f.state.mileage = 0;
+  var r = f.engine.upgradeStar(f.state, 'tom');
+  eq(r.ok, false);
+  eq(r.reason, 'mileage');
+  eq(f.state.collection.tom.star, 1);
+});
+
+test('업그레이드: 공용 업그레이드 비용과 최대 레벨', function () {
+  var f = fresh();
+  f.state.points = 1e9;
+  f.state.mileage = 1e9;
+  var c1 = f.engine.upgradeCostOf(f.state, 'host');
+  eq(c1, 150);
+  f.engine.buyUpgrade(f.state, 'host');
+  eq(f.engine.upgradeLevel(f.state, 'host'), 1);
+  ok(f.engine.upgradeCostOf(f.state, 'host') > c1);
+  for (var i = 0; i < 20; i++) f.engine.buyUpgrade(f.state, 'host');
+  eq(f.engine.upgradeLevel(f.state, 'host'), 10);
+  eq(f.engine.upgradeCostOf(f.state, 'host'), null);
+  eq(f.engine.buyUpgrade(f.state, 'host').reason, 'max');
+});
+
+/* ---------- 6. 도감 · 마스터 보너스 ---------- */
+
+test('도감: 시리즈 수집률과 완성 판정', function () {
+  var f = fresh();
+  var s0 = f.engine.seriesStats(f.state, 'tavern_of_beginnings');
+  eq(s0.owned, 0); eq(s0.total, 7); eq(s0.rate, 0); eq(s0.complete, false);
+  DATA.cards.forEach(function (c) { f.state.collection[c.id] = { count: 1, star: 1 }; });
+  var s1 = f.engine.seriesStats(f.state, 'tavern_of_beginnings');
+  eq(s1.owned, 7); eq(s1.rate, 1); eq(s1.complete, true);
+});
+
+test('도감: 100% 완성 시 영구 마스터 보너스가 3갈래로 붙는다', function () {
+  var f = fresh();
+  DATA.cards.forEach(function (c) { f.state.collection[c.id] = { count: 1, star: 1 }; });
+  var humanBefore = f.engine.raceValue(f.state, 'human');
+  var granted = f.engine.checkMaster(f.state, NOW);
+  eq(granted.length, 1);
+  eq(granted[0].title, '시작의 주인');
+  var m = f.state.master.tavern_of_beginnings;
+  eq(m.races.sort().join(','), 'dwarf,elf,human,monster');
+  near(m.raceMultiplier, 2.0, 1e-9);
+  near(m.encyclopediaPct, 0.10, 1e-9);
+  // 종족 배율 ×2, 도감 누적 +10% → human 1.1×2 = 2.2배
+  near(f.engine.raceValue(f.state, 'human') / humanBefore, 2.0 * 1.1, 1e-9);
+  eq(f.engine.checkMaster(f.state, NOW).length, 0, '두 번 지급되면 안 됨');
+});
+
+test('도감: 완성 보너스는 카드가 추가돼 100%가 깨져도 회수되지 않는다', function () {
+  var data = clone(DATA);
+  var engine = E.createEngine(data, { rnd: E.mulberry32(3), now: function () { return NOW; } });
+  var st = engine.defaultState(NOW);
+  data.cards.forEach(function (c) { st.collection[c.id] = { count: 1, star: 1 }; });
+  engine.checkMaster(st, NOW);
+  var beforeRaw = engine.raceRaw(st, 'human');
+  var beforeValue = engine.raceValue(st, 'human');
+  // 데이터 확장: 새 카드 한 장이 추가되어 수집률 87.5%가 됨
+  data.cards.push({ id: 'newbie', seriesId: 'tavern_of_beginnings', race: 'human', rarity: 'N', name: '새 카드', title: 't', art: 'cards/goblin.webp', lore: 'x', quote: 'y' });
+  delete st.collection.adventurer;
+  eq(engine.seriesStats(st, 'tavern_of_beginnings').complete, false);
+  eq(!!st.master.tavern_of_beginnings, true, '마스터 보너스는 유지');
+  // 모은 카드가 줄어도 배율(×2.0 ×1.1)은 그대로 걸린다
+  near(engine.raceValue(st, 'human'), beforeValue * (beforeRaw - 10) / beforeRaw, 1e-6);
+});
+
+test('도감: 탁자 진열은 최대 3장', function () {
+  var f = fresh();
+  ['goblin', 'elf', 'tom', 'mage'].forEach(function (id) { f.state.collection[id] = { count: 1, star: 1 }; });
+  eq(f.engine.toggleDisplay(f.state, 'goblin').ok, true);
+  eq(f.engine.toggleDisplay(f.state, 'elf').ok, true);
+  eq(f.engine.toggleDisplay(f.state, 'tom').ok, true);
+  var r = f.engine.toggleDisplay(f.state, 'mage');
+  eq(r.ok, false); eq(r.reason, 'full');
+  eq(f.engine.toggleDisplay(f.state, 'goblin').displayed, false);
+  eq(f.state.displayed.length, 2);
+});
+
+test('도감: 미보유 카드는 실루엣으로 남고 해금 힌트가 있다', function () {
+  var f = fresh();
+  var locked = f.engine.lockedSeriesList(f.state);
+  eq(locked.length, DATA.futureSeries.length);
+  locked.forEach(function (l) {
+    ok(l.hint && l.hint.length > 5, '힌트 누락');
+    eq(l.unlocked, false);
+    eq(l.conditionMet, false);
+  });
+});
+
+/* ---------- 7. 업적 ---------- */
+
+test('업적: 팩 개봉 수에 따라 보상이 한 번만 지급된다', function () {
+  var f = fresh({ seed: 21 });
+  f.state.points = 1e9;
+  for (var i = 0; i < 5; i++) f.engine.openPack(f.state, 'tavern_of_beginnings', {});
+  ok(f.state.achievements.packs5, '5회 업적');
+  var before = f.state.points;
+  var again = f.engine.checkAchievements(f.state);
+  eq(again.length, 0);
+  eq(f.state.points, before);
+});
+
+test('업적: 엘프 첫 수집·10팩 연속·50% 수집', function () {
+  var f = fresh({ seed: 22 });
+  f.state.points = 1e9;
+  own(f.engine, f.state, 'elf');
+  f.engine.checkAchievements(f.state);
+  ok(f.state.achievements.elf1, '엘프 업적');
+  f.engine.openPack(f.state, 'tavern_of_beginnings', { multi: true });
+  ok(f.state.achievements.multi1, '10팩 업적');
+  var half = false;
+  for (var i = 0; i < 30; i++) {
+    f.engine.openPack(f.state, 'tavern_of_beginnings', { multi: true });
+    if (f.state.achievements.half1) { half = true; break; }
+  }
+  ok(half, '50% 수집 업적');
+});
+
+test('업적: 100% 완성은 금장으로 게시판에 남는다', function () {
+  var f = fresh();
+  DATA.cards.forEach(function (c) { f.state.collection[c.id] = { count: 1, star: 1 }; });
+  var unlocked = f.engine.checkAchievements(f.state);
+  f.engine.checkMaster(f.state, NOW);
+  unlocked = unlocked.concat(f.engine.checkAchievements(f.state));
+  var full = unlocked.filter(function (u) { return u.id === 'full1'; })[0];
+  ok(full, '완성 업적이 열려야 함');
+  eq(full.gold, true);
+  ok(f.state.achievements.full1);
+});
+
+/* ---------- 8. 상점 ---------- */
+
+test('상점: 암시장은 3~4칸이 채워지고 실제 카드만 진열된다', function () {
+  var f = fresh({ seed: 31 });
+  var slots = f.engine.ensureMarket(f.state, NOW);
+  ok(slots.length >= 3 && slots.length <= 4, '칸 수: ' + slots.length);
+  slots.forEach(function (s) {
+    ok(f.engine.getCard(s.cardId), '카드 존재');
+    eq(s.rarity, f.engine.getCard(s.cardId).rarity);
+    ok(s.price > 0);
+  });
+});
+
+test('상점: 자동 갱신 시각이 지나면 진열이 바뀐다', function () {
+  var f = fresh({ seed: 32 });
+  var first = f.engine.ensureMarket(f.state, NOW).map(function (s) { return s.cardId + s.price; }).join('|');
+  f.engine.ensureMarket(f.state, NOW + 25 * 3600 * 1000);
+  var second = f.state.market.slots.map(function (s) { return s.cardId + s.price; }).join('|');
+  ok(first !== second, '자동 갱신되어야 함');
+});
+
+test('상점: 수동 새로고침은 하루 1회 무료, 이후 마일리지로 최대 5회', function () {
+  var f = fresh({ seed: 33 });
+  f.state.mileage = 1e9;
+  var r1 = f.engine.refreshMarket(f.state, NOW);
+  eq(r1.ok, true); eq(r1.free, true); eq(r1.price, 0);
+  var paid = [];
+  for (var i = 0; i < 5; i++) {
+    var r = f.engine.refreshMarket(f.state, NOW);
+    eq(r.ok, true); eq(r.free, false);
+    paid.push(r.price);
+  }
+  ok(paid[1] > paid[0], '가격이 오른다');
+  var last = f.engine.refreshMarket(f.state, NOW);
+  eq(last.ok, false); eq(last.reason, 'limit');
+  eq(f.engine.refreshInfo(f.state, NOW + 24 * 3600 * 1000).totalLeft, 6);
+});
+
+test('상점: 매물을 마일리지로 사면 도감에 들어온다', function () {
+  var f = fresh({ seed: 34 });
+  f.engine.ensureMarket(f.state, NOW);
+  f.state.mileage = 1e9;
+  var item = f.state.market.slots[0];
+  var before = f.state.mileage;
+  var r = f.engine.buyMarketItem(f.state, 0);
+  eq(r.ok, true);
+  eq(f.state.mileage, before - item.price);
+  ok(f.state.collection[item.cardId]);
+  eq(f.state.market.slots.length, 3);
+});
+
+test('상점: 마일리지가 모자라면 매물을 살 수 없다', function () {
+  var f = fresh({ seed: 35 });
+  f.engine.ensureMarket(f.state, NOW);
+  f.state.mileage = 0;
+  var r = f.engine.buyMarketItem(f.state, 0);
+  eq(r.ok, false); eq(r.reason, 'mileage');
+  eq(f.state.market.slots.length >= 3, true);
+});
+
+test('상점: 미확인 카드팩은 조건·마일리지·카드 데이터가 모두 있어야 해금된다', function () {
+  var f = fresh();
+  f.state.mileage = 1e9;
+  // 1) 조건 미충족
+  eq(f.engine.unlockSeries(f.state, 'monster_series').reason, 'condition');
+  // 2) 조건 충족했지만 카드 데이터가 없음
+  ['goblin', 'elf', 'tom', 'mage'].forEach(function (id) { f.state.collection[id] = { count: 1, star: 1 }; });
+  var r = f.engine.unlockSeries(f.state, 'monster_series');
+  eq(r.ok, false); eq(r.reason, 'no-cards');
+  // 3) 데이터를 추가하면 해금된다
+  var data = clone(DATA);
+  data.cards.push({ id: 'orc', seriesId: 'monster_series', race: 'monster', rarity: 'N', name: '오크', title: 't', art: 'cards/goblin.webp', lore: 'x', quote: 'y' });
+  data.series.push({ id: 'monster_series', name: '몬스터의 야영지', tier: 1, master: { title: '야영지의 주인' } });
+  var engine = E.createEngine(data, { rnd: E.mulberry32(1), now: function () { return NOW; } });
+  var st = engine.defaultState(NOW);
+  ['goblin', 'elf', 'tom', 'mage'].forEach(function (id) { st.collection[id] = { count: 1, star: 1 }; });
+  st.mileage = 1e9;
+  var u = engine.unlockSeries(st, 'monster_series');
+  eq(u.ok, true);
+  ok(st.unlockedSeries.indexOf('monster_series') >= 0);
+  var open = engine.openPack(st, 'monster_series', {});
+  eq(open.ok, true);
+  eq(open.cards[0].id, 'orc');
+});
+
+/* ---------- 9. 저장 ---------- */
+
+test('저장: 저장 후 그대로 복원된다', function () {
+  var f = fresh({ seed: 41 });
+  f.state.points = 12345.6;
+  f.state.mileage = 789;
+  f.state.collection.tom = { count: 3, star: 4, firstAt: NOW };
+  f.state.upgrades.host = 2;
+  f.state.displayed = ['tom'];
+  var raw = f.engine.save(f.state);
+  var loaded = f.engine.load(raw, NOW);
+  eq(loaded.points, 12345.6);
+  eq(loaded.mileage, 789);
+  eq(loaded.collection.tom.star, 4);
+  eq(loaded.upgrades.host, 2);
+  eq(loaded.displayed.join(','), 'tom');
+  eq(JSON.stringify(loaded), JSON.stringify(f.state));
+});
+
+test('저장: 깨진 데이터·없는 카드는 안전하게 걸러진다', function () {
+  var f = fresh();
+  eq(f.engine.load('{broken', NOW).points, DATA.config.tutorial.startPoints);
+  var st = f.engine.load({ collection: { ghost: { count: 1, star: 9 }, goblin: { count: -2, star: 0 } }, displayed: ['ghost', 'goblin'] }, NOW);
+  eq(!!st.collection.ghost, false);
+  eq(st.collection.goblin.count, 1);
+  eq(st.collection.goblin.star, 1);
+  eq(st.displayed.length, 1);
+});
+
+test('저장: 구버전 저장에 새 필드가 채워진다', function () {
+  var f = fresh();
+  var old = { v: 1, points: 50, mileage: 5, collection: { goblin: { count: 2, star: 1 } } };
+  var st = f.engine.load(old, NOW);
+  ok(st.stats && st.daily && st.market, '기본 필드가 채워져야 함');
+  eq(st.points, 50);
+  eq(st.collection.goblin.count, 2);
+});
+
+/* ---------- 실행 ---------- */
+
+(function run() {
+  for (var i = 0; i < queue.length; i++) {
+    var t = queue[i];
+    try {
+      t.fn();
+      passed += 1;
+      console.log('ok   ' + t.name);
+    } catch (err) {
+      failed += 1;
+      failures.push({ name: t.name, err: err });
+      console.log('FAIL ' + t.name + '\n     ' + (err && err.message));
+    }
+  }
+  console.log('\n' + passed + ' passed, ' + failed + ' failed, ' + queue.length + ' total');
+  if (failed) process.exit(1);
+})();
