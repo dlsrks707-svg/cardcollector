@@ -61,6 +61,18 @@
         "unit": "장"
       },
       "lore": "짐승의 귀와 꼬리를 지닌 이들은 숲과 마을 사이에 산다. 본능은 짐승이지만 마음은 사람이라, 겨울이면 서로의 아궁이를 걱정한다."
+    },
+    "undead": {
+      "id": "undead",
+      "name": "언데드",
+      "group": "영적·인공 존재",
+      "trait": {
+        "name": "오프라인 효율",
+        "text": "오프라인 방치 적립 효율이 늘어난다",
+        "perPoint": 0.1,
+        "unit": "%"
+      },
+      "lore": "언데드는 죽음의 문턱에서 한 발을 돌려놓은 자들이다. 숨은 없지만 기억은 남아, 밤이면 무덤가를 걷는다. 낮에는 흙이 되고, 밤에는 이름이 된다."
     }
   },
   "series": [
@@ -114,6 +126,26 @@
         "name": "깊은 숲의 기운",
         "text": "기본 방치 포인트 적립량이 늘어난다",
         "perPoint": 0.004,
+        "unit": "pt/s"
+      }
+    },
+    {
+      "id": "spooky_graveyard",
+      "name": "으스스한 공동묘지",
+      "tier": 3,
+      "open": false,
+      "startPack": false,
+      "description": "보름달이 무너진 비석마다 내려앉는 밤. 푸른 도깨비불이 비석 사이를 떠돌고, 밤안개가 발목을 붙잡는 오래된 공동묘지다.",
+      "master": {
+        "title": "으스스한 공동묘지의 주인",
+        "raceMultiplier": 2.0,
+        "encyclopediaPct": 0.1
+      },
+      "trait": {
+        "id": "graveyard_silence",
+        "name": "공동묘지의 정적",
+        "text": "기본 방치 포인트 적립량이 늘어난다",
+        "perPoint": 0.005,
         "unit": "pt/s"
       }
     }
@@ -250,6 +282,17 @@
         "rate": 0.5
       },
       "hint": "산길 너머로 숲이 짙어진다. 산골마을 주민을 절반 넘게 모으면 상인의 보따리에서 봉인이 풀린다."
+    },
+    {
+      "id": "spooky_graveyard",
+      "name": "으스스한 공동묘지",
+      "tier": 3,
+      "costMileage": 2800,
+      "unlock": {
+        "series": "dark_forest",
+        "rate": 0.5
+      },
+      "hint": "어두운 숲 너머 차가운 안개가 피어오른다. 어두운 깊은 숲을 절반 넘게 모으면 공동묘지로 가는 봉인이 풀린다."
     }
   ],
   "cards": [
@@ -936,6 +979,306 @@
       "art": "cards/aurelia.webp",
       "lore": "깊은 숲의 가장 오래된 나무 아래에 산다. 그녀는 나무마다 이름을 붙였고, 길 잃은 이마다 그 이름을 가르쳐 주었다. 숲은 그녀의 기억으로 이루어져 있다.",
       "quote": "이 숲에서 길을 잃는 건, 숲이 너를 기억하지 못한다는 뜻이야. 내가 이름을 불러 줄게.",
+      "named": true
+    },
+    {
+      "id": "gravekeeper_assistant",
+      "seriesId": "spooky_graveyard",
+      "race": "human",
+      "rarity": "N",
+      "name": "묘지기 조수",
+      "title": "어스름에 묘비를 닦는 사람",
+      "art": "cards/gravekeeper_assistant.webp",
+      "lore": "해가 지면 양동이와 걸레를 들고 비석을 하나씩 닦는다. 이름이 흐려지면 그 사람이 두 번 죽는다고 배웠기 때문이다. 손끝은 늘 차갑고, 걸레는 늘 젖어 있다.",
+      "quote": "이름이 보여야 해. 흙이 덮으면, 그분들은 다시 아무도 아님이 돼.",
+      "named": false
+    },
+    {
+      "id": "night_torch_sentry",
+      "seriesId": "spooky_graveyard",
+      "race": "human",
+      "rarity": "N",
+      "name": "야간 횃불 파수꾼",
+      "title": "달빛보다 기름불을 믿는 자",
+      "art": "cards/night_torch_sentry.webp",
+      "lore": "달빛은 속이기 쉽지만 기름불은 아니다. 그는 묘지 외곽을 돌며 횃불을 비추고, 불꽃이 푸르게 흔들리면 곧바로 자리를 뜬다. 무슨 일이 있었는지는 묻지 않는다.",
+      "quote": "달은 거짓말을 해. 불은 안 해. 불이 푸르면, 뒤돌아보지 말고 걸어.",
+      "named": false
+    },
+    {
+      "id": "rookie_grave_robber",
+      "seriesId": "spooky_graveyard",
+      "race": "human",
+      "rarity": "N",
+      "name": "삽 든 도굴 초보",
+      "title": "손을 떨며 흙을 파는 자",
+      "art": "cards/rookie_grave_robber.webp",
+      "lore": "한 삽도 파기 전에 주변을 세 번 둘러본다. 형이 알려 준 대로 했지만, 형은 작년에 이 묘지에서 돌아오지 않았다. 그래도 삽은 놓지 못한다.",
+      "quote": "형 말로는 여기 금이 묻혀 있대. …형이 어디 묻혔는지는 아무도 안 알려 줬어.",
+      "named": false
+    },
+    {
+      "id": "rusty_blade_skeleton",
+      "seriesId": "spooky_graveyard",
+      "race": "undead",
+      "rarity": "N",
+      "name": "녹슨 칼날 해골",
+      "title": "부러진 검을 쥔 백골",
+      "art": "cards/rusty_blade_skeleton.webp",
+      "lore": "녹이 슬어 반쯤 부러진 검을 아직 쥐고 있다. 누구를 지키다 죽었는지는 잊었지만, 손을 펴는 법도 잊었다. 지나가는 이에게 검을 내밀었다가, 상대가 놀라면 황급히 숨긴다.",
+      "quote": "이 검, 아직 쓸 수 있어. …아마. 한 번만 휘둘러 볼래?",
+      "named": false
+    },
+    {
+      "id": "rattling_bone_dog",
+      "seriesId": "spooky_graveyard",
+      "race": "undead",
+      "rarity": "N",
+      "name": "흔들리는 뼈 강아지",
+      "title": "꼬리 대신 척추를 흔드는 것",
+      "art": "cards/rattling_bone_dog.webp",
+      "lore": "살은 다 떨어졌는데 꼬리 흔드는 버릇은 남았다. 대신 흔들 것이 없어 척추를 좌우로 흔든다. 그 소리를 들으면 묘지기들은 웃음을 참지 못한다.",
+      "quote": "딸그랑. (번역: 나 불렀어? 아니면 그냥 기분이 좋은 거야?)",
+      "named": false
+    },
+    {
+      "id": "blue_wisp",
+      "seriesId": "spooky_graveyard",
+      "race": "undead",
+      "rarity": "N",
+      "name": "푸른 도깨비불",
+      "title": "비석 사이를 떠도는 차가운 불꽃",
+      "art": "cards/blue_wisp.webp",
+      "lore": "사람이 떠난 자리에 남은 온기가 굳어 불꽃이 되었다는 말이 있다. 쫓아가면 도망가고, 멈추면 곁에 와서 어깨를 스친다. 차갑지만 아프지는 않다.",
+      "quote": "저를 따라오지 마세요. …아니, 조금만 따라와도 돼요.",
+      "named": false
+    },
+    {
+      "id": "gravestone_spider",
+      "seriesId": "spooky_graveyard",
+      "race": "undead",
+      "rarity": "N",
+      "name": "비석 거미",
+      "title": "깨진 비석 틈에 실을 치는 거미",
+      "art": "cards/gravestone_spider.webp",
+      "lore": "비석이 갈라진 틈에 집을 짓고, 그 틈으로 스며든 달빛을 먹고 산다. 거미줄에 걸린 것은 먹지 않고 이름을 외운다. 이름이 많은 거미는 오래 산다.",
+      "quote": "조심해. 내 집에 걸리면, 네 이름을 외워 버릴 테니까.",
+      "named": false
+    },
+    {
+      "id": "graveyard_stonemason",
+      "seriesId": "spooky_graveyard",
+      "race": "human",
+      "rarity": "C",
+      "name": "묘지 석공",
+      "title": "비석에 이름을 새기는 사람",
+      "art": "cards/graveyard_stonemason.webp",
+      "lore": "정으로 이름을 새길 때마다 숨을 세 번 고른다. 한 획이 틀리면 그 이름은 영원히 틀린 채로 남기 때문이다. 그의 작업복에는 돌가루가 눈처럼 쌓여 있다.",
+      "quote": "이름은 한 번 새기면 못 고쳐. 그래서 나는 늘 세 번 숨을 고르고 새겨.",
+      "named": false
+    },
+    {
+      "id": "requiem_priest",
+      "seriesId": "spooky_graveyard",
+      "race": "human",
+      "rarity": "C",
+      "name": "위령 사제",
+      "title": "떠난 이에게 향을 피우는 사람",
+      "art": "cards/requiem_priest.webp",
+      "lore": "무덤마다 향을 피우고 짧은 기도를 올린다. 누가 묻혔는지 모르는 무덤에도 똑같이 향을 피운다. 잊힌 이에게도 향은 필요하다고 믿는다.",
+      "quote": "이름을 모르면, 이름 대신 향을 피우면 돼. 연기는 다 기억하니까.",
+      "named": false
+    },
+    {
+      "id": "wild_grave_crow",
+      "seriesId": "spooky_graveyard",
+      "race": "undead",
+      "rarity": "C",
+      "name": "야생 묘지 까마귀",
+      "title": "철창 위에서 묘지를 내려다보는 눈",
+      "art": "cards/wild_grave_crow.webp",
+      "lore": "묘지 철창 위에 앉아 밤새 아래를 본다. 시체를 쪼아 먹는 게 아니라, 새로 온 영혼에게 길을 알려 주는 것이다. 그 눈은 죽은 자의 눈과 같은 색이다.",
+      "quote": "까악. (번역: 저쪽 문으로 가. 이쪽은 아직 준비가 안 됐어.)",
+      "named": false
+    },
+    {
+      "id": "grave_shield_skeleton",
+      "seriesId": "spooky_graveyard",
+      "race": "undead",
+      "rarity": "C",
+      "name": "묘지 방패 해골",
+      "title": "문양이 지워진 방패를 든 해골",
+      "art": "cards/grave_shield_skeleton.webp",
+      "lore": "방패의 문양은 오래전에 지워졌다. 무엇을 지켰는지도 잊었지만, 방패를 내리는 법은 잊지 않았다. 지나가는 이가 인사를 하면 방패 뒤에서 뼈 손을 내민다.",
+      "quote": "이 방패 뒤에 있으면 안전해. …뭐로부터인지는 나도 기억이 안 나.",
+      "named": false
+    },
+    {
+      "id": "wandering_mist_ghost",
+      "seriesId": "spooky_graveyard",
+      "race": "undead",
+      "rarity": "C",
+      "name": "헤매는 안개 유령",
+      "title": "새벽이 올 때까지 걷는 그림자",
+      "art": "cards/wandering_mist_ghost.webp",
+      "lore": "무덤 사이를 걷다가 새벽이 오면 안개가 되어 사라진다. 어디로 가는지 본인도 모른다. 다만 발이 아픈 적은 없어서, 계속 걷는다.",
+      "quote": "어디로 가는지 물어보지 마. 대답하려고 멈추면, 또 안개가 돼.",
+      "named": false
+    },
+    {
+      "id": "mossy_gravestone_golem",
+      "seriesId": "spooky_graveyard",
+      "race": "undead",
+      "rarity": "C",
+      "name": "이끼 낀 비석 골렘",
+      "title": "무너진 묘비가 뭉쳐 일어난 것",
+      "art": "cards/mossy_gravestone_golem.webp",
+      "lore": "무너진 묘비 조각들이 이끼로 붙어 하나의 몸을 이뤘다. 몸을 이루는 비석마다 이름이 새겨져 있어, 걸을 때마다 누군가의 이름이 서로 부딪친다.",
+      "quote": "내 몸에는 이름이 서른두 개 있어. 하나도 잊지 않았어.",
+      "named": false
+    },
+    {
+      "id": "veteran_gravekeeper",
+      "seriesId": "spooky_graveyard",
+      "race": "human",
+      "rarity": "UC",
+      "name": "노련한 묘지 관리인",
+      "title": "모든 비석의 주인을 기억하는 노인",
+      "art": "cards/veteran_gravekeeper.webp",
+      "lore": "예순 해 동안 이 묘지를 지켰다. 비석이 넘어지면 세우고, 이름이 지워지면 다시 새긴다. 그가 기억하는 이름은 서른두 개가 아니라, 이 묘지 전부다.",
+      "quote": "이 묘지에서 길을 잃었어? 걱정 마. 내가 다 기억하니까, 네 이름도 기억할게.",
+      "named": false
+    },
+    {
+      "id": "silver_inquisitor",
+      "seriesId": "spooky_graveyard",
+      "race": "human",
+      "rarity": "UC",
+      "name": "퇴마 은검사",
+      "title": "은제 칼날로 묘지를 순찰하는 검사",
+      "art": "cards/silver_inquisitor.webp",
+      "lore": "은은 악을 베고, 남은 것은 조용히 눕힌다. 그는 퇴마가 구원이라고 믿지 않는다. 그저 밤새 묘지가 조용하도록 정리할 뿐이다. 그의 검에는 늘 서리가 끼어 있다.",
+      "quote": "조용히 해. 여기 잠든 이들이 자고 있잖아.",
+      "named": false
+    },
+    {
+      "id": "chained_skeleton_warden",
+      "seriesId": "spooky_graveyard",
+      "race": "undead",
+      "rarity": "UC",
+      "name": "사슬 해골 간수",
+      "title": "철창 문을 지키는 쇠사슬 간수",
+      "art": "cards/chained_skeleton_warden.webp",
+      "lore": "무덤으로 이어지는 철창 문을 지킨다. 자신의 몸에도 사슬이 감겨 있어, 문을 열려면 먼저 자기 사슬을 풀어야 한다. 그 사슬의 열쇠는 오래전에 묻혔다.",
+      "quote": "들어가려면 열쇠가 있어야 해. 미안, 열쇠는 내가 삼켰어.",
+      "named": false
+    },
+    {
+      "id": "graveyard_hound",
+      "seriesId": "spooky_graveyard",
+      "race": "undead",
+      "rarity": "UC",
+      "name": "묘지 사냥개 하운드",
+      "title": "썩지 않는 눈으로 침입자를 쫓는 개",
+      "art": "cards/graveyard_hound.webp",
+      "lore": "몸은 흙이 되었는데 눈만 썩지 않았다. 밤마다 묘지 울타리를 따라 달리며 침입자를 쫓는다. 쫓아낸 뒤에는 반드시 무덤으로 돌아와 주인 곁에 눕는다.",
+      "quote": "크르릉. (번역: 밖으로 나가. 여기서 죽으면, 내가 쫓아낼 수 없어.)",
+      "named": false
+    },
+    {
+      "id": "rotten_coffin_mummy",
+      "seriesId": "spooky_graveyard",
+      "race": "undead",
+      "rarity": "UC",
+      "name": "썩은 나무 관 미라",
+      "title": "낡은 참나무 관을 짊어진 자",
+      "art": "cards/rotten_coffin_mummy.webp",
+      "lore": "자신이 누워 있던 관을 등에 짊어지고 걷는다. 관 뚜껑에는 자기 이름이 새겨져 있지만 읽지 않는다. 어딘가에 관을 내려놓을 자리를 찾고 있다.",
+      "quote": "이 관 좀 봐 줘. 어디다 내려놓아야 편히 잘 수 있을까?",
+      "named": false
+    },
+    {
+      "id": "camilla",
+      "seriesId": "spooky_graveyard",
+      "race": "human",
+      "rarity": "R",
+      "name": "달밤의 위령사 '카밀라'",
+      "title": "은방울을 흔들어 영혼을 달래는 사제",
+      "art": "cards/camilla.webp",
+      "lore": "은방울 소리가 닿는 곳마다 떠도는 영혼이 잠시 멈춘다. 그녀는 이름을 모르는 영혼에게도 이름을 하나 지어 주고, 그 이름으로 위로한다. 묘지의 밤이 조용한 것은 그녀 덕이다.",
+      "quote": "이름이 없으면 내가 지어 줄게. 오늘부터 너는 달빛이라고 불릴 거야.",
+      "named": true
+    },
+    {
+      "id": "darius",
+      "seriesId": "spooky_graveyard",
+      "race": "human",
+      "rarity": "R",
+      "name": "묘지 방랑 검객 '다리우스'",
+      "title": "검은 망토를 두르고 묘지를 지키는 검사",
+      "art": "cards/darius.webp",
+      "lore": "낮에는 마을에서 잠을 자고, 밤에는 묘지를 걷는다. 그의 검이 뽑히는 순간은 정해져 있다. 무덤을 파헤치는 자가 나타날 때뿐이다. 그는 한 번도 사람을 죽인 적이 없다.",
+      "quote": "무덤은 건드리지 마. 그러면 나도 너를 건드리지 않을 테니까.",
+      "named": true
+    },
+    {
+      "id": "balthazar",
+      "seriesId": "spooky_graveyard",
+      "race": "undead",
+      "rarity": "R",
+      "name": "서리뼈 해골 장군 '발타자르'",
+      "title": "얼어붙은 갑옷을 두른 해골 지휘관",
+      "art": "cards/balthazar.webp",
+      "lore": "오백 년 전 이 묘지를 지키다 전사한 장군이다. 갑옷에 서리가 끼고 뼈가 드러났지만, 아직 부대를 부르는 버릇이 남았다. 부르면 대답하는 이는 아무도 없다.",
+      "quote": "전열을 정비하라. …아무도 없군. 그럼, 나 혼자서라도 서 있겠다.",
+      "named": true
+    },
+    {
+      "id": "mordus",
+      "seriesId": "spooky_graveyard",
+      "race": "undead",
+      "rarity": "SR",
+      "name": "비석의 지배자 '모르두스'",
+      "title": "묘비들을 공중에 띄워 부리는 망령",
+      "art": "cards/mordus.webp",
+      "lore": "손을 들면 비석이 땅에서 뽑혀 공중에 떠오른다. 묘지의 이름들을 모두 자기 것으로 여기고, 침입자에게 그 이름들을 읽어 준다. 읽힌 자는 자기 이름을 잊는다.",
+      "quote": "여기 이름이 스물다섯 개 있지. 하나 골라 봐. 네 이름이 될지도 몰라.",
+      "named": true
+    },
+    {
+      "id": "eileen",
+      "seriesId": "spooky_graveyard",
+      "race": "human",
+      "rarity": "SR",
+      "name": "영혼의 길잡이 랜턴 '에일린'",
+      "title": "영혼을 인도하는 영원의 등불지기",
+      "art": "cards/eileen.webp",
+      "lore": "손에 든 등불에는 꺼지지 않는 푸른 불꽃이 있다. 그 불꽃은 영혼이 가야 할 길을 비추고, 산 자의 눈에는 보이지 않는다. 그녀는 밤마다 묘지의 문을 열고 닫는다.",
+      "quote": "이 등불은 산 사람을 위한 게 아니야. 그래도 길을 잃었으면, 잠깐 빌려줄게.",
+      "named": true
+    },
+    {
+      "id": "valentin",
+      "seriesId": "spooky_graveyard",
+      "race": "undead",
+      "rarity": "EP",
+      "name": "흑단 관의 영주 '발렌틴'",
+      "title": "장미 덩굴이 감긴 흑단 관에서 깨어난 고대 영주",
+      "art": "cards/valentin.webp",
+      "lore": "흑단 관을 감싼 장미 덩굴이 오백 년 만에 꽃을 피우자 그는 눈을 떴다. 묘지의 주인을 자처하며, 찾아오는 이에게는 정중하게 차를 권한다. 찻잔의 온기는 없다.",
+      "quote": "오백 년 만의 손님이군. 차는 없지만, 이야기는 아끼지 않겠네.",
+      "named": true
+    },
+    {
+      "id": "eleonora",
+      "seriesId": "spooky_graveyard",
+      "race": "undead",
+      "rarity": "L",
+      "name": "영면의 성녀 '엘레오노라'",
+      "title": "은빛 면사포를 쓰고 푸른 불꽃을 다스리는 묘지의 어머니",
+      "art": "cards/eleonora.webp",
+      "lore": "묘지 한가운데 가장 오래된 무덤에서 잠들어 있다. 그녀가 눈을 감을 때마다 묘지의 불꽃이 하나씩 꺼지고, 눈을 뜨면 다시 켜진다. 이곳의 모든 영혼은 그녀의 자식이다.",
+      "quote": "잘 자렴. 내일 밤에도 여기 있을 테니, 무서우면 나를 불러.",
       "named": true
     }
   ]

@@ -131,3 +131,45 @@ PY
 
 변환·콘택트 시트 생성은 `python3 tools/make_dark_forest_art.py` 하나로 처리합니다.
 (5×5 시트 `art/dark_forest_contact_sheet.jpg`, 등급 배지·이름 라벨 포함.)
+
+---
+
+# 으스스한 공동묘지 25종 (v1.0.5)
+
+공통 접두: `vertical portrait orientation, tall 2:3 composition, `
+공통 접미: `, bold thick black outlines, flat cel shading, high contrast western cartoon style like Panty and Stocking with Garterbelt, saturated colors, no text, no letters, no border, no frame`
+공통 배경: `spooky old graveyard with crooked cracked tombstones, huge full moon, floating pale blue will-o-wisp flames, purple and teal night mist`
+
+| 파일 | 프롬프트 요지 |
+| --- | --- |
+| `gravekeeper_assistant.png` | cheerful young human graveyard keeper assistant cleaning a cracked gravestone with a wet cloth at dusk, apron, wooden bucket of water, crooked tombstones and full moon behind |
+| `night_torch_sentry.png` | wary human night sentry patrolling with a burning oil torch, dark leather coat and hood, iron lantern at his belt, suspicious narrowed eyes |
+| `rookie_grave_robber.png` | nervous young human grave robber gripping a shovel with trembling hands, small lantern, sweat drop, guilty wide eyes, half-dug grave behind |
+| `rusty_blade_skeleton.png` | friendly skeleton warrior holding a rusty broken short sword, chipped bone armor and leather straps, glowing blue eye sockets, sheepish grin |
+| `rattling_bone_dog.png` | cute skeletal dog with bare bones and glowing blue eye sockets, wagging its curved spine like a tail, happy grin on a graveyard path |
+| `blue_wisp.png` | cute floating pale blue will-o'-wisp flame creature with a simple glowing face, wispy flame trail, drifting between cracked tombstones |
+| `gravestone_spider.png` | large eerie spider with a stony grey patterned abdomen perched in the crack of a broken gravestone, silver web threads, many glowing pale blue eyes |
+| `graveyard_stonemason.png` | focused middle-aged human stonemason carving a name into a gravestone with a chisel and mallet, dusty apron, goggles pushed up |
+| `requiem_priest.png` | gentle human requiem priest in dark grey robes holding a smoking incense burner, curling incense smoke, calm sorrowful eyes, silver holy symbol |
+| `wild_grave_crow.png` | big wild crow with glossy black feathers and glowing pale blue eyes perched on an iron cemetery fence, head tilted, moonlight rim on wings |
+| `grave_shield_skeleton.png` | skeleton guard holding a large battered shield with its emblem worn blank, dented bone armor, steady glowing blue eye sockets |
+| `wandering_mist_ghost.png` | translucent pale ghost with flowing mist instead of legs, drifting through gravestones, softly glowing outline, hollow gentle eyes |
+| `mossy_gravestone_golem.png` | hulking golem made of broken gravestone slabs bound with green moss and vines, carved names on its stone body, glowing teal cracks |
+| `veteran_gravekeeper.png` | old veteran human gravekeeper with grey beard, long green coat and wide hat, holding a lantern and walking staff, kind tired eyes |
+| `silver_inquisitor.png` | stern human inquisitor in a high-collared dark coat with silver trim, silver blade wreathed in cold frost, pale hair, sharp cold eyes |
+| `chained_skeleton_warden.png` | skeleton warden wrapped in heavy iron chains holding a ring of rusted keys, guarding a tall iron cemetery gate |
+| `graveyard_hound.png` | menacing undead hound with patchy dark fur and exposed ribs, glowing pale green eyes that never rot, snarling at a cemetery fence |
+| `rotten_coffin_mummy.png` | wrapped mummy in rotting bandages carrying a cracked old oak coffin on its back, faded burial cloth, hollow tired eyes |
+| `camilla.png` | elegant human requiem priestess Camilla, long silver hair, dark violet hooded robe with silver embroidery, ringing a small silver bell, serene smile |
+| `darius.png` | brooding human wandering swordsman Darius, black hooded cloak over dark leather armor, hand on a sheathed longsword, scarred calm face |
+| `balthazar.png` | skeleton general Balthazar in ancient frost-covered armor with a tattered cape, icy blue glow in his eye sockets, horned helmet, broken sword raised |
+| `mordus.png` | spectral wraith lord Mordus in a floating tattered dark robe, skeletal hands raised, cracked gravestones levitating around him, glowing violet eyes |
+| `eileen.png` | calm human lantern keeper Eileen in a long deep blue coat and hood, brass lantern with an unquenchable pale blue flame, gentle knowing smile |
+| `valentin.png` | ancient undead lord Valentin rising from an ebony black coffin wrapped in blooming dark red rose vines, formal black noble coat, pale elegant face, polite smile |
+| `eleonora.png` | serene motherly undead saint Eleonora, long silver veil, modest high-necked flowing pale silver-grey gown with wide sleeves, hands cupped around a pale blue flame |
+
+원본은 1024×1536 PNG입니다. APK 탑재본은 2:3 중앙 크롭 후 480×720 WebP(quality 76)로 변환했습니다.
+(25장 합계 약 0.91MB, 카드 일러스트 82장 합계 약 3.07MB.)
+
+변환·콘택트 시트 생성은 `python3 tools/make_spooky_graveyard_art.py` 하나로 처리합니다.
+(5×5 시트 `art/spooky_graveyard_contact_sheet.jpg`, 등급 배지·이름 라벨 포함.)

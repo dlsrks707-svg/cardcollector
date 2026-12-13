@@ -75,10 +75,10 @@ test('첫 실행: 튜토리얼이 뜨고 시작 포인트가 보인다', functio
   close(x);
 });
 
-test('홈: 진열 자리 3개·종족 특성 5줄·금장 자리', function () {
+test('홈: 진열 자리 3개·종족 특성 6줄·금장 자리', function () {
   var x = boot();
   eq(x.d.querySelectorAll('#displayRow .slot').length, 3);
-  eq(x.d.querySelectorAll('#traitList .trait-row').length, 5);
+  eq(x.d.querySelectorAll('#traitList .trait-row').length, 6);
   ok(x.d.querySelectorAll('#sealRow .seal').length >= 1);
   ok(text(x.w, '#homeRate').indexOf('/ 초') >= 0);
   close(x);
@@ -105,7 +105,7 @@ test('홈: 잠긴 산골마을은 이름을 흘리지 않고, 해금하면 시�
   var x2 = boot(saveWithMountain(y.w));
   click(x2.w, '[data-action="tab"][data-tab="home"]');
   ok(text(x2.w, '#traitList').indexOf('산골마을 · 산골의 평온') >= 0, '시리즈 특성 줄');
-  eq(x2.d.querySelectorAll('#traitList .trait-row').length, 6);
+  eq(x2.d.querySelectorAll('#traitList .trait-row').length, 7);
   ok(text(x2.w, '#sealRow').indexOf('산골마을') >= 0, '해금 후 금장 인장에 이름');
   close(x2);
   close(y);
@@ -135,7 +135,7 @@ test('카드팩: 해금한 산골마을 팩을 골라 열고, 신화(M)는 나�
     eq(c.seriesId, 'mountain_village', id + ' 은 산골마을 카드');
     ok(c.rarity !== 'M', 'M 카드 없음');
   });
-  ok(x.d.querySelector('#brandSub').textContent.indexOf('v1.0.4') >= 0, '버전 배지 v1.0.4');
+  ok(x.d.querySelector('#brandSub').textContent.indexOf('v1.0.5') >= 0, '버전 배지 v1.0.5');
   close(x);
   close(y);
 });
@@ -199,6 +199,93 @@ test('상점: 산골마을 50%를 모으면 어두운 깊은 숲(티어 2)이 �
     var c = DATA.cards.filter(function (cc) { return cc.id === id; })[0];
     ok(c.rarity !== 'M', 'M 카드 없음');
   });
+  close(x);
+  close(y);
+});
+
+function saveWithSpookyGraveyard(w) {
+  var st = saved(w);
+  st.tutorialDone = true;
+  st.tutorialStep = -1;
+  st.points = 100000;
+  st.mileage = 5000;
+  st.unlockedSeries.push('mountain_village', 'dark_forest');
+  w.TAVERN_DATA.cards.filter(function (c) { return c.seriesId === 'dark_forest'; }).slice(0, 13)
+    .forEach(function (c) { st.collection[c.id] = { count: 1, star: 1, firstAt: 0 }; });
+  return JSON.stringify(st);
+}
+
+test('상점: 어두운 깊은 숲 50%를 모으면 으스스한 공동묘지(티어 3)가 ✦2,800 에 등장해 해금된다', function () {
+  var y = boot();
+  click(y.w, '[data-action="tut-skip"]');
+  var x = boot(saveWithSpookyGraveyard(y.w));
+  click(x.w, '[data-action="tab"][data-tab="shop"]');
+  var btn = x.d.querySelector('[data-action="unlock-series"][data-id="spooky_graveyard"]');
+  ok(btn, '으스스한 공동묘지 해금 버튼이 상점에 보여야 함');
+  ok(!btn.disabled, '조건을 채웠으니 해금 가능');
+  eq(btn.textContent.indexOf('2,800') >= 0, true, '해금 비용 ✦2,800');
+  btn.dispatchEvent(new x.w.MouseEvent('click', { bubbles: true }));
+  var st = saved(x.w);
+  ok(st.unlockedSeries.indexOf('spooky_graveyard') >= 0, '해금됨');
+  eq(st.mileage, 5000 - 2800);
+  click(x.w, '[data-action="tab"][data-tab="packs"]');
+  eq(x.d.querySelectorAll('#packSeries .bookmark').length, 4, '해금한 팩 책갈피 4개');
+  var pick = x.d.querySelector('[data-action="pack-series"][data-id="spooky_graveyard"]');
+  ok(pick, '으스스한 공동묘지 책갈피');
+  pick.dispatchEvent(new x.w.MouseEvent('click', { bubbles: true }));
+  ok(x.d.querySelector('.pack-hero').textContent.indexOf('으스스한 공동묘지') >= 0, '팩 화면이 으스스한 공동묘지로 바뀐다');
+  ok(x.d.querySelector('.pack-hero').textContent.indexOf('티어 3') >= 0);
+  click(x.w, '[data-action="open-pack"][data-multi="0"]');
+  eq(x.d.querySelectorAll('.reveal-card').length, 5);
+  click(x.w, '[data-action="reveal-skip"]');
+  click(x.w, '[data-action="reveal-done"]');
+  var DATA = x.w.TAVERN_DATA;
+  var ids = Object.keys(saved(x.w).collection).filter(function (id) {
+    return DATA.cards.filter(function (c) { return c.id === id; })[0].seriesId === 'spooky_graveyard';
+  });
+  ok(ids.length > 0, '으스스한 공동묘지 카드를 얻었다');
+  ids.forEach(function (id) {
+    var c = DATA.cards.filter(function (cc) { return cc.id === id; })[0];
+    ok(c.rarity !== 'M', 'M 카드 없음');
+    ok(['human', 'undead'].indexOf(c.race) >= 0, '인간/언데드 카드');
+  });
+  close(x);
+  close(y);
+});
+
+test('도감: 으스스한 공동묘지 25종 책갈피·시리즈 특성·언데드 특성', function () {
+  var y = boot();
+  click(y.w, '[data-action="tut-skip"]');
+  var save = JSON.parse(saveWithSpookyGraveyard(y.w));
+  save.unlockedSeries.push('spooky_graveyard');
+  var x = boot(JSON.stringify(save));
+  click(x.w, '[data-action="tab"][data-tab="codex"]');
+  var mark = x.d.querySelector('[data-action="codex-series"][data-id="spooky_graveyard"]');
+  ok(mark, '으스스한 공동묘지 책갈피');
+  mark.dispatchEvent(new x.w.MouseEvent('click', { bubbles: true }));
+  eq(x.d.querySelectorAll('.grid-cards .card').length, 25);
+  ok(x.d.querySelector('.codex-trait').textContent.indexOf('공동묘지의 정적') >= 0);
+  ok(x.d.querySelector('.codex-trait').textContent.indexOf('깊은 숲의 기운') < 0, '다른 시리즈 특성이 섞이지 않는다');
+  close(x);
+  close(y);
+});
+
+test('홈: 언데드 특성 줄이 오프라인 효율로 보이고, 공동묘지 카드를 모으면 수치가 오른다', function () {
+  var y = boot();
+  click(y.w, '[data-action="tut-skip"]');
+  var save = JSON.parse(saveWithSpookyGraveyard(y.w));
+  save.unlockedSeries.push('spooky_graveyard');
+  save.collection.rusty_blade_skeleton = { count: 1, star: 1, firstAt: 0 };
+  var x = boot(JSON.stringify(save));
+  click(x.w, '[data-action="tab"][data-tab="home"]');
+  var rows = x.d.querySelectorAll('#traitList .trait-row');
+  var und = null;
+  for (var i = 0; i < rows.length; i++) {
+    if (rows[i].textContent.indexOf('언데드') >= 0) und = rows[i];
+  }
+  ok(und, '언데드 특성 줄');
+  ok(und.textContent.indexOf('오프라인 효율') >= 0, '특성 이름');
+  ok(und.textContent.indexOf('%') >= 0, '% 단위 수치');
   close(x);
   close(y);
 });

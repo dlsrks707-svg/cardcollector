@@ -63,14 +63,14 @@ class MainActivityLaunchTest {
         assertTrue(Build.VERSION.SDK_INT >= 24)
     }
 
-    /** APK 버전이 1.0.4 인지 (사용자가 설치한 버전을 확인할 수 있는 값) */
+    /** APK 버전이 1.0.5 인지 (사용자가 설치한 버전을 확인할 수 있는 값) */
     @Test
-    fun versionNameIsOneZeroFour() {
+    fun versionNameIsOneZeroFive() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val activity = controller.get()
         val info = activity.packageManager.getPackageInfo(activity.packageName, 0)
-        assertEquals("1.0.4", info.versionName)
-        assertEquals(5, info.versionCode)
+        assertEquals("1.0.5", info.versionName)
+        assertEquals(6, info.versionCode)
         controller.pause().resume().stop().destroy()
     }
 
@@ -131,9 +131,13 @@ class MainActivityLaunchTest {
 
         assertTrue("산골마을 카드가 데이터에 있어야 합니다", data.contains("mountain_village"))
         assertTrue("산골마을 시리즈 특성이 있어야 합니다", data.contains("산골의 평온"))
+        assertTrue("어두운 깊은 숲 카드가 데이터에 있어야 합니다", data.contains("dark_forest"))
+        assertTrue("으스스한 공동묘지 카드가 데이터에 있어야 합니다", data.contains("spooky_graveyard"))
+        assertTrue("언데드 종족 특성이 있어야 합니다", data.contains("오프라인 효율"))
+        assertTrue("공동묘지 시리즈 특성이 있어야 합니다", data.contains("공동묘지의 정적"))
 
         val cards = assets.list("cards") ?: emptyArray()
-        assertEquals("카드 일러스트 57장이 있어야 합니다", 57, cards.size)
+        assertEquals("카드 일러스트 82장이 있어야 합니다", 82, cards.size)
 
         controller.pause().resume().stop().destroy()
     }

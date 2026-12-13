@@ -59,10 +59,10 @@ test('데이터: 시작의 선술집 7종 캐릭터가 모두 있다', function 
     ok(names.indexOf(n) >= 0, n + ' 카드 누락');
   });
   eq(DATA.cards.filter(function (c) { return c.seriesId === 'tavern_of_beginnings'; }).length, 7);
-  eq(DATA.cards.length, 57);
+  eq(DATA.cards.length, 82);
   var races = {};
   DATA.cards.forEach(function (c) { races[c.race] = true; });
-  ['human', 'dwarf', 'monster', 'elf', 'beastfolk'].forEach(function (r) { ok(races[r], r + ' 종족 카드 없음'); });
+  ['human', 'dwarf', 'monster', 'elf', 'beastfolk', 'undead'].forEach(function (r) { ok(races[r], r + ' 종족 카드 없음'); });
 });
 
 test('데이터: 산골마을 25종 — 등급 구성·시리즈 특성·명명 규칙', function () {
@@ -145,6 +145,74 @@ test('데이터: 어두운 깊은 숲 25종 — 등급 구성·시리즈 특성�
   eq(moss.rarity, 'N');
 });
 
+test('데이터: 으스스한 공동묘지 25종 — 등급 구성·언데드 종족·시리즈 특성·해금 조건·명명 규칙', function () {
+  var und = DATA.races.undead;
+  ok(und, '언데드 종족 누락');
+  eq(und.name, '언데드');
+  eq(und.group, '영적·인공 존재');
+  eq(und.trait.name, '오프라인 효율');
+  eq(und.trait.perPoint, 0.10);
+  eq(und.trait.unit, '%');
+  ok(und.lore.length > 20, '언데드 종족 로어');
+  eq(DATA.races.undead.master, undefined, '종족 마스터는 시리즈에만 있다');
+
+  var s = DATA.series.filter(function (x) { return x.id === 'spooky_graveyard'; })[0];
+  ok(s, '으스스한 공동묘지 시리즈 누락');
+  eq(s.name, '으스스한 공동묘지');
+  eq(s.tier, 3);
+  eq(s.startPack, false);
+  eq(s.open, false);
+  eq(s.master.title, '으스스한 공동묘지의 주인');
+  eq(s.master.raceMultiplier, 2.0);
+  eq(s.master.encyclopediaPct, 0.1);
+  ok(s.trait && s.trait.name === '공동묘지의 정적', '시리즈 특성 1개(공동묘지의 정적)');
+  eq(s.trait.id, 'graveyard_silence');
+  ok(s.trait.text.indexOf('기본 방치 포인트') >= 0);
+  eq(s.trait.perPoint, 0.005);
+  eq(s.trait.unit, 'pt/s');
+  ok(s.description.indexOf('보름달') >= 0, '시리즈 설명');
+
+  var f = DATA.futureSeries.filter(function (x) { return x.id === 'spooky_graveyard'; })[0];
+  ok(f, '미확인 카드팩 목록에 으스스한 공동묘지가 있어야 함');
+  eq(f.tier, 3);
+  eq(f.unlock.series, 'dark_forest');
+  eq(f.unlock.rate, 0.5);
+  eq(f.costMileage, 2800);
+  ok(f.hint.indexOf('어두운 깊은 숲') >= 0, '해금 힌트');
+
+  var cards = DATA.cards.filter(function (c) { return c.seriesId === 'spooky_graveyard'; });
+  eq(cards.length, 25);
+  var want = { N: 7, C: 6, UC: 5, R: 3, SR: 2, EP: 1, L: 1 };
+  var got = {};
+  cards.forEach(function (c) { got[c.rarity] = (got[c.rarity] || 0) + 1; });
+  eq(JSON.stringify(got), JSON.stringify(want));
+  eq(!!got.M, false, '으스스한 공동묘지에는 신화(M) 카드가 없다');
+  cards.forEach(function (c) {
+    if (['N', 'C', 'UC'].indexOf(c.rarity) >= 0) eq(c.named, false, c.id + ' N·C·UC 는 named:false');
+    else eq(c.named, true, c.id + ' R 이상은 named:true');
+    ok(['human', 'undead'].indexOf(c.race) >= 0, c.id + ' 종족은 인간/언데드');
+    eq(c.art, 'cards/' + c.id + '.webp', c.id + ' 일러스트 경로');
+  });
+  var human = cards.filter(function (c) { return c.race === 'human'; }).length;
+  var undead = cards.filter(function (c) { return c.race === 'undead'; }).length;
+  eq(human + undead, 25);
+  ok(human >= 8 && undead >= 12, '두 종족이 함께 있는 시리즈');
+  var names = cards.map(function (c) { return c.name; });
+  ['묘지기 조수', '야간 횃불 파수꾼', '삽 든 도굴 초보', '녹슨 칼날 해골', '흔들리는 뼈 강아지', '푸른 도깨비불', '비석 거미',
+   '묘지 석공', '위령 사제', '야생 묘지 까마귀', '묘지 방패 해골', '헤매는 안개 유령', '이끼 낀 비석 골렘',
+   '노련한 묘지 관리인', '퇴마 은검사', '사슬 해골 간수', '묘지 사냥개 하운드', '썩은 나무 관 미라',
+   "달밤의 위령사 '카밀라'", "묘지 방랑 검객 '다리우스'", "서리뼈 해골 장군 '발타자르'",
+   "비석의 지배자 '모르두스'", "영혼의 길잡이 랜턴 '에일린'", "흑단 관의 영주 '발렌틴'", "영면의 성녀 '엘레오노라'"].forEach(function (n) {
+    ok(names.indexOf(n) >= 0, n + ' 카드 누락');
+  });
+  var l = cards.filter(function (c) { return c.rarity === 'L'; })[0];
+  eq(l.id, 'eleonora');
+  eq(l.race, 'undead');
+  ok(l.quote.length > 4);
+  var ep = cards.filter(function (c) { return c.rarity === 'EP'; })[0];
+  eq(ep.id, 'valentin');
+});
+
 test('데이터: 네임드 카드는 R 이상, N·C·UC 인물 카드는 고유 이름 없는 직함 카드', function () {
   var naming = DATA.config.naming;
   ok(naming && naming.namedMinRarity === 'R', 'config.json 에 명명 규칙이 있어야 함');
@@ -184,7 +252,7 @@ test('데이터: 카드마다 종족 로어·한 줄 대사·일러스트가 있
     ok(fs.existsSync(p), c.id + ' 일러스트 파일 없음: ' + c.art);
     total += fs.statSync(p).size;
   });
-  ok(total < 2600 * 1024, '카드 일러스트 총 용량이 2.6MB 미만이어야 함: ' + total);
+  ok(total < 3800 * 1024, '카드 일러스트 총 용량이 3.8MB 미만이어야 함: ' + total);
 });
 
 test('데이터: data.js 가 JSON 원본과 같다 (재생성 필요 없음)', function () {
@@ -811,6 +879,82 @@ test('해금: 산골마을 50%(13종)를 모으면 어두운 깊은 숲을 ✦2,
   g.state.mileage = 2400;
   eq(g.engine.futureStatus(g.state, fdata).conditionMet, false);
   eq(g.engine.unlockSeries(g.state, 'dark_forest').reason, 'condition');
+});
+
+test('해금: 어두운 깊은 숲 50%(13종)를 모으면 으스스한 공동묘지를 ✦2,800 으로 해금한다', function () {
+  var f = fresh();
+  var dcards = DATA.cards.filter(function (c) { return c.seriesId === 'dark_forest'; }).slice(0, 13);
+  dcards.forEach(function (c) { f.state.collection[c.id] = { count: 1, star: 1 }; });
+  var fdata = DATA.futureSeries.filter(function (x) { return x.id === 'spooky_graveyard'; })[0];
+  eq(f.engine.futureStatus(f.state, fdata).conditionMet, true, '어두운 깊은 숲 13/25 = 52%');
+  eq(f.engine.unlockSeries(f.state, 'spooky_graveyard').reason, 'mileage');
+  f.state.mileage = 2800;
+  var u = f.engine.unlockSeries(f.state, 'spooky_graveyard');
+  eq(u.ok, true);
+  eq(f.state.mileage, 0);
+  eq(f.engine.seriesStats(f.state, 'spooky_graveyard').total, 25);
+  f.state.points = 1e9;
+  var r = f.engine.openPack(f.state, 'spooky_graveyard', {});
+  eq(r.ok, true);
+  r.cards.forEach(function (c) {
+    eq(f.engine.getCard(c.id).seriesId, 'spooky_graveyard', c.id + ' 은 으스스한 공동묘지 카드');
+    eq(c.rarity === 'M', false, 'M 카드 없음');
+  });
+  // 12종(48%)만으로는 조건이 모자란다.
+  var g = fresh();
+  DATA.cards.filter(function (c) { return c.seriesId === 'dark_forest'; }).slice(0, 12)
+    .forEach(function (c) { g.state.collection[c.id] = { count: 1, star: 1 }; });
+  g.state.mileage = 2800;
+  eq(g.engine.futureStatus(g.state, fdata).conditionMet, false);
+  eq(g.engine.unlockSeries(g.state, 'spooky_graveyard').reason, 'condition');
+});
+
+test('언데드 오프라인 효율: 공동묘지 카드를 모으면 오프라인 적립 효율이 늘어난다', function () {
+  var f = fresh();
+  var base = f.engine.econ.offlineEfficiency;
+  var before = f.engine.offlinePreview(f.state, NOW + 3600 * 1000);
+  near(before.efficiency, base, 1e-12, '카드가 없으면 기본 효율');
+  own(f.engine, f.state, 'rusty_blade_skeleton'); // 언데드 N
+  var val = f.engine.raceValue(f.state, 'undead');
+  ok(val > 0, '언데드 특성 값');
+  near(val, DATA.config.rarities.filter(function (r) { return r.id === 'N'; })[0].points * 0.10, 1e-12);
+  var after = f.engine.offlinePreview(f.state, NOW + 3600 * 1000);
+  near(after.efficiency, base + val / 100, 1e-12, '효율이 %p 만큼 오른다');
+  ok(after.points > before.points, '같은 시간에 더 많이 적립: ' + before.points + ' → ' + after.points);
+  // 산 자(인간) 카드는 오프라인 효율을 건드리지 않는다.
+  var g = fresh();
+  own(g.engine, g.state, 'gravekeeper_assistant'); // 인간 N
+  var gp = g.engine.offlinePreview(g.state, NOW + 3600 * 1000);
+  near(gp.efficiency, base, 1e-12);
+});
+
+test('시리즈 특성: 공동묘지의 정적이 기본 방치 적립량을 올린다', function () {
+  var f = fresh();
+  eq(f.engine.seriesTraitSummary(f.state).length, 0, '해금 전에는 시리즈 특성이 보이지 않는다');
+  f.state.unlockedSeries.push('spooky_graveyard');
+  var sum = f.engine.seriesTraitSummary(f.state);
+  eq(sum.length, 1);
+  eq(sum[0].trait, '공동묘지의 정적');
+  eq(sum[0].owned, false);
+  var rate0 = f.engine.pointsPerSecond(f.state);
+  own(f.engine, f.state, 'rusty_blade_skeleton'); // 언데드 N 5pt
+  var per = DATA.series.filter(function (s) { return s.id === 'spooky_graveyard'; })[0].trait.perPoint;
+  near(f.engine.seriesTraitValue(f.state, 'spooky_graveyard'), 5 * per, 1e-12);
+  near(f.engine.pointsPerSecond(f.state), rate0 + 5 * per, 1e-12, '기본 적립량에 더해진다');
+});
+
+test('도감: 으스스한 공동묘지 100% 완성 시 칭호 으스스한 공동묘지의 주인이 붙는다', function () {
+  var f = fresh();
+  f.state.unlockedSeries.push('spooky_graveyard');
+  DATA.cards.filter(function (c) { return c.seriesId === 'spooky_graveyard'; })
+    .forEach(function (c) { f.state.collection[c.id] = { count: 1, star: 1 }; });
+  var granted = f.engine.checkMaster(f.state, NOW);
+  var m = granted.filter(function (g) { return g.seriesId === 'spooky_graveyard'; })[0];
+  ok(m, '으스스한 공동묘지 마스터 지급');
+  eq(m.title, '으스스한 공동묘지의 주인');
+  ok(m.races.indexOf('undead') >= 0 && m.races.indexOf('human') >= 0, '시리즈 종족 배율 대상');
+  eq(f.engine.seriesStats(f.state, 'spooky_graveyard').complete, true);
+  near(f.engine.encyclopediaMultiplier(f.state), 1.1, 1e-9);
 });
 
 test('도감: 어두운 깊은 숲 100% 완성 시 칭호 어두운 숲의 정복자가 붙는다', function () {
