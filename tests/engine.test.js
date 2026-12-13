@@ -129,10 +129,20 @@ test('데이터: 어두운 깊은 숲 25종 — 등급 구성·시리즈 특성�
     else eq(c.named, true, c.id + ' R 이상은 named:true');
   });
   var names = cards.map(function (c) { return c.name; });
-  ['길 잃은 횃불꾼', '이끼 슬라임', '심야 약초꾼', '고대수 파수 엘프', "횃불 길잡이 '브레넌'",
+  ['길 잃은 횃불꾼', '이끼 요정', '심야 약초꾼', '고대수 파수 엘프', "횃불 길잡이 '브레넌'",
    "가시왕관 약탈자 '그로크'", "검은 숲의 방랑 기사 '갈렌'", "깊은 숲의 대현자 '오렐리아'"].forEach(function (n) {
     ok(names.indexOf(n) >= 0, n + ' 카드 누락');
   });
+  // 이끼 요정: 기존 이끼 슬라임 카드의 이름·타이틀·로어·대사 교체 (N 직함형 유지)
+  var moss = cards.filter(function (c) { return c.id === 'moss_slime'; })[0];
+  ok(moss, 'moss_slime 카드가 있어야 함');
+  eq(moss.name, '이끼 요정');
+  eq(moss.title, '숲바닥을 뒹구는 초록');
+  ok(moss.lore.indexOf('숲의 작은 요정') >= 0, '이끼 요정 로어');
+  ok(moss.quote.indexOf('꽃잎을 흔든다') >= 0, '이끼 요정 한 줄 대사');
+  eq(moss.named, false, '이끼 요정은 N 카드라 named:false');
+  eq(moss.race, 'monster', '종족은 monster 유지');
+  eq(moss.rarity, 'N');
 });
 
 test('데이터: 네임드 카드는 R 이상, N·C·UC 인물 카드는 고유 이름 없는 직함 카드', function () {

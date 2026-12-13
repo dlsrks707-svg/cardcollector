@@ -4,7 +4,7 @@
 전투·덱 편성·패배가 없고, 팩을 열어 도감을 채우는 것 자체가 보상입니다.
 
 - 기획서: `downloads/중세선술집_카드수집게임_기획서_v1.3.md` (v1.3 확정 사양 기준)
-- 패키지: `com.dlsrks707.taverncard` · versionCode 4 / versionName 1.0.3
+- 패키지: `com.dlsrks707.taverncard` · versionCode 5 / versionName 1.0.4
 - SDK: compileSdk 34 / minSdk 24 / targetSdk 34 · 권한 없음(완전 오프라인)
 - APK: `apk/cardcollector.apk` (동일 파일: `apk/tavern-card-game.apk`)
 
@@ -74,7 +74,7 @@
 | 1 | 길 잃은 횃불꾼 | 인간 | N | ✗ |
 | 2 | 숲 초소 도적 | 인간 | N | ✗ |
 | 3 | 덫 놓는 밀렵꾼 | 인간 | N | ✗ |
-| 4 | 이끼 슬라임 | 몬스터 | N | ✗ |
+| 4 | 이끼 요정 | 몬스터 | N | ✗ |
 | 5 | 그림자 박쥐 | 몬스터 | N | ✗ |
 | 6 | 독포자 버섯 | 몬스터 | N | ✗ |
 | 7 | 가시덤불 고블린 | 몬스터 | N | ✗ |
@@ -98,6 +98,7 @@
 | 25 | 깊은 숲의 대현자 '오렐리아' | 엘프 | L | ✓ |
 
 - 25종 콘택트 시트: `art/dark_forest_contact_sheet.jpg`
+- **v1.0.4 명칭 변경**: 4번 카드 '이끼 슬라임'을 **'이끼 요정'**으로 바꿨습니다. 타이틀 `숲바닥을 뒹구는 초록`, 로어·한 줄 대사도 요정에 맞게 교체했고 등급(N)·종족(몬스터)·일러스트는 그대로입니다.
 - **시리즈 특성 (최소 특성 원칙: 1개)**: `깊은 숲의 기운` — 기본 방치 포인트 적립량 상승. 카드 기여도 × `perPoint(0.004)` 만큼 `pointsPerSecond` 에 더해집니다(산골마을보다 조금 더 큰 단일 수치).
 - **해금**: '산골마을' 도감을 50% 이상(13/25종) 모으면 상점에 `미확인 카드팩 · 티어 2`로 등장. `✦ 2,400` 마일리지로 해금하면 카드팩 탭의 시리즈 책갈피에서 고를 수 있습니다.
 - **100% 완성 마스터 보너스**: ① 종족 특성 영구 ×2.0 ② 대백과 누적 +10% ③ 칭호 `어두운 숲의 정복자`
@@ -172,7 +173,7 @@ export GRADLE_USER_HOME=/workspace/.build/gradle-home
 ./gradlew --offline lintDebug testDebugUnitTest assembleDebug
 ```
 
-| 검증 | 결과 (v1.0.3) |
+| 검증 | 결과 (v1.0.4) |
 | --- | --- |
 | 게임 로직 단위 테스트 (`tests/engine.test.js`) | 63 통과 (어두운 깊은 숲 구성·해금·마스터 칭호 포함) |
 | 화면(jsdom) 테스트 (`tests/ui.test.js`) | 23 통과 (어두운 깊은 숲 해금·개봉·도감 포함) |
@@ -180,10 +181,10 @@ export GRADLE_USER_HOME=/workspace/.build/gradle-home
 | Robolectric (API 24/34, 화면·캐시·권한·assets·버전) | 8 통과 |
 | `lintDebug` | 오류 0건 |
 | `assembleDebug` | 성공 |
-| `aapt2 dump badging` | package/버전(4 / 1.0.3)/minSdk 24/targetSdk 34 확인 |
+| `aapt2 dump badging` | package/버전(5 / 1.0.4)/minSdk 24/targetSdk 34 확인 |
 | `apksigner verify` | v2 서명 검증 통과 (debug key) |
 
-APK: 3,577,736 bytes · SHA-256 `d7558fb93849e99c1733495d55e41555317138f286c592fbd0d1b01d27df9df2`
+APK: 3,577,900 bytes · SHA-256 `9099a41fe854e0f8ccfca8a7ba8b3308282897c9ba6739f68a4629156c05d00b`
 
 ## 8. 알려진 제약
 

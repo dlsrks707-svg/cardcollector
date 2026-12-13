@@ -135,7 +135,7 @@ test('카드팩: 해금한 산골마을 팩을 골라 열고, 신화(M)는 나�
     eq(c.seriesId, 'mountain_village', id + ' 은 산골마을 카드');
     ok(c.rarity !== 'M', 'M 카드 없음');
   });
-  ok(x.d.querySelector('#brandSub').textContent.indexOf('v1.0.3') >= 0, '버전 배지 v1.0.3');
+  ok(x.d.querySelector('#brandSub').textContent.indexOf('v1.0.4') >= 0, '버전 배지 v1.0.4');
   close(x);
   close(y);
 });

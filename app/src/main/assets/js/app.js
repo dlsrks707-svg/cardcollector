@@ -10,7 +10,7 @@
   if (!DATA) return;
   var E = window.TavernEngine.createEngine(DATA);
   var SAVE_KEY = DATA.config.saveKey || 'tavern.save.v1';
-  var APP_VERSION = '1.0.3';
+  var APP_VERSION = '1.0.4';
 
   var $ = function (sel) { return document.querySelector(sel); };
   var modalRoot = $('#modalRoot');
