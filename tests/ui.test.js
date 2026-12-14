@@ -78,7 +78,7 @@ test('첫 실행: 튜토리얼이 뜨고 시작 포인트가 보인다', functio
 test('홈: 진열 자리 3개·종족 특성 6줄·금장 자리', function () {
   var x = boot();
   eq(x.d.querySelectorAll('#displayRow .slot').length, 3);
-  eq(x.d.querySelectorAll('#traitList .trait-row').length, 7);
+  eq(x.d.querySelectorAll('#traitList .trait-row').length, 12);
   ok(x.d.querySelectorAll('#sealRow .seal').length >= 1);
   ok(text(x.w, '#homeRate').indexOf('/ 초') >= 0);
   close(x);
@@ -105,7 +105,7 @@ test('홈: 잠긴 산골마을은 이름을 흘리지 않고, 해금하면 시�
   var x2 = boot(saveWithMountain(y.w));
   click(x2.w, '[data-action="tab"][data-tab="home"]');
   ok(text(x2.w, '#traitList').indexOf('산골마을 · 산골의 평온') >= 0, '시리즈 특성 줄');
-  eq(x2.d.querySelectorAll('#traitList .trait-row').length, 8);
+  eq(x2.d.querySelectorAll('#traitList .trait-row').length, 13);
   ok(text(x2.w, '#sealRow').indexOf('산골마을') >= 0, '해금 후 금장 인장에 이름');
   close(x2);
   close(y);
@@ -135,7 +135,7 @@ test('카드팩: 해금한 산골마을 팩을 골라 열고, 신화(M)는 나�
     eq(c.seriesId, 'mountain_village', id + ' 은 산골마을 카드');
     ok(c.rarity !== 'M', 'M 카드 없음');
   });
-  ok(x.d.querySelector('#brandSub').textContent.indexOf('v1.0.6') >= 0, '버전 배지 v1.0.6');
+  ok(x.d.querySelector('#brandSub').textContent.indexOf('v1.1.0') >= 0, '버전 배지 v1.1.0');
   close(x);
   close(y);
 });
@@ -519,11 +519,14 @@ test('상점: 매물 구매에 마일리지가 필요하고 소모된다', funct
   click(x.w, '[data-action="tut-skip"]');
   var st = saved(x.w);
   st.mileage = 100000;
+  // 엘프 첫 수집 업적(+✦100)이 매입 검증에 끼어들지 않게 미리 수령해 둔다.
+  st.achievements = st.achievements || {};
+  st.achievements.elf1 = 1;
   x.w.localStorage.setItem(SAVE_KEY, JSON.stringify(st));
   var x2 = boot(x.w.localStorage.getItem(SAVE_KEY));
   click(x2.w, '[data-action="tab"][data-tab="shop"]');
   var item = x2.d.querySelector('[data-action="market-buy"]');
-  var price = JSON.parse(x2.w.localStorage.getItem(SAVE_KEY)).market.slots[0].price;
+  var price = parseInt(item.closest('.market-item').querySelector('.pr').textContent.replace(/[^0-9]/g, ''), 10);
   item.dispatchEvent(new x2.w.MouseEvent('click', { bubbles: true }));
   var after = saved(x2.w);
   eq(after.mileage, 100000 - price);
@@ -641,6 +644,73 @@ test('앱 오류 없이 5초 타이머를 한 번 돌린다', function (done) {
     close(x);
     done();
   }, 1200);
+});
+
+/* ---------- 자동 해금 ---------- */
+
+function saveAllNormalUnlocked(w) {
+  var st = saved(w);
+  st.tutorialDone = true;
+  st.tutorialStep = -1;
+  st.points = 100000;
+  st.mileage = 5000;
+  ['mountain_village', 'dark_forest', 'spooky_graveyard', 'mad_lab', 'spirit_tree', 'demon_castle', 'celestial_sanctuary']
+    .forEach(function (id) { if (st.unlockedSeries.indexOf(id) < 0) st.unlockedSeries.push(id); });
+  return JSON.stringify(st);
+}
+
+test('상점: 자동 해금 팩은 구매 버튼 대신 배지·달성도를 보여 준다', function () {
+  var x = boot();
+  click(x.w, '[data-action="tut-skip"]');
+  var y = boot(saveAllNormalUnlocked(x.w));
+  click(y.w, '[data-action="tab"][data-tab="shop"]');
+  var panel = y.d.querySelector('#lockedPacks');
+  ok(panel.textContent.indexOf('조건 달성 시 자동 해금') >= 0, '자동 해금 배지');
+  ok(panel.textContent.indexOf('달성도') >= 0, '현재 달성도');
+  ok(panel.textContent.indexOf('0/3') >= 0, '카드 0/3 표기');
+  ok(panel.textContent.indexOf('마스터 0/3개') >= 0, '마스터 0/3 표기');
+  eq(panel.querySelectorAll('.locked-pack.auto [data-action="unlock-series"]').length, 0, '자동 해금 팩에는 마일리지 구매 버튼이 없다');
+  ok(panel.querySelectorAll('.auto-badge').length >= 2, '자동 해금 배지 2개');
+  close(y);
+  close(x);
+});
+
+test('도감: 자동 해금 팩의 자물쇠를 누르면 조건·달성도가 보인다', function () {
+  var x = boot();
+  click(x.w, '[data-action="tut-skip"]');
+  var y = boot(saveAllNormalUnlocked(x.w));
+  click(y.w, '[data-action="tab"][data-tab="codex"]');
+  var btn = y.d.querySelector('[data-action="locked-hint"][data-id="twisted_rift"]');
+  ok(btn, '뒤틀린 차원의 틈 자물쇠');
+  ok(btn.textContent.indexOf('🔓') >= 0, '자동 해금은 열린 자물쇠');
+  btn.dispatchEvent(new y.w.MouseEvent('click', { bubbles: true }));
+  var modal = y.d.querySelector('.modal').textContent;
+  ok(modal.indexOf('조건 달성 시 자동 해금') >= 0, '해금 방식');
+  ok(modal.indexOf('지정된 카드 3장 동시 보유') >= 0, '조건 설명');
+  ok(modal.indexOf('0/3장 수집') >= 0, '현재 달성도');
+  ok(modal.indexOf('자동 (✦ 0)') >= 0, '비용 없음');
+  ok(modal.indexOf('아직 모으지 못한 카드 3장') >= 0, '남은 카드 수(이름은 숨김)');
+  close(y);
+  close(x);
+});
+
+test('자동 해금: 저장본에 조건이 갖춰져 있으면 앱을 열 때 바로 열린다', function () {
+  var x = boot();
+  click(x.w, '[data-action="tut-skip"]');
+  var st = saved(x.w);
+  st.tutorialDone = true;
+  st.tutorialStep = -1;
+  ['ludwig', 'six_legged_mutant_chimera', 'eileen'].forEach(function (id) {
+    st.collection[id] = { count: 1, star: 1, firstAt: 0 };
+  });
+  var y = boot(JSON.stringify(st));
+  var after = saved(y.w);
+  ok(after.unlockedSeries.indexOf('twisted_rift') >= 0, '자동 해금됨');
+  ok(y.d.querySelector('#toastRoot').textContent.indexOf('자동 해금') >= 0, '토스트 안내');
+  click(y.w, '[data-action="tab"][data-tab="packs"]');
+  ok(y.d.querySelector('[data-action="pack-series"][data-id="twisted_rift"]'), '팩 책갈피가 생겼다');
+  close(y);
+  close(x);
 });
 
 /* ---------- 실행 ---------- */

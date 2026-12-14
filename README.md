@@ -4,7 +4,7 @@
 전투·덱 편성·패배가 없고, 팩을 열어 도감을 채우는 것 자체가 보상입니다.
 
 - 기획서: `downloads/중세선술집_카드수집게임_기획서_v1.3.md` (v1.3 확정 사양 기준)
-- 패키지: `com.dlsrks707.taverncard` · versionCode 7 / versionName 1.0.6
+- 패키지: `com.dlsrks707.taverncard` · versionCode 8 / versionName 1.1.0
 - SDK: compileSdk 34 / minSdk 24 / targetSdk 34 · 권한 없음(완전 오프라인)
 - APK: `apk/cardcollector.apk` (동일 파일: `apk/tavern-card-game.apk`)
 
@@ -192,7 +192,47 @@
 연금·태엽·마법공학으로 만들어진 인조 존재를 위해 종족 `피조물`(그룹: 영적·인공 존재)을 추가했습니다.
 `마일리지 상점 할인` — 마일리지 상점 카드 가격이 할인된다 (카드 기여도 × 0.20%p). `engine.js`의 `marketPrice()` 가 `martOff = c / 100` 으로 암시장 매물 가격에 적용합니다(상한 `martDiscountCap` 50%). 카드팩 포인트 가격과는 무관합니다(드워프 할인이 담당).
 
-## 6. 구현된 기능 (기획서 v1.3)
+## 6. 신규 5개 시리즈 — 105종과 자동 해금 (v1.1.0)
+
+다섯 번째 시리즈까지 이어지는 **일반 해금 3개 시리즈(각 25종)** 와, 조건을 채우면 마일리지 없이 **저절로 열리는 히든 2개 시리즈(각 15종)** 를 추가했습니다. 카드 107종 → **212종**, 종족 7종 → **12종**, 신화(M) 등급 첫 등장.
+
+| 시리즈 | 티어 | 종수 | 등급 구성 | 종족 | 특성 | 해금 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 정령의 고대 신목 `spirit_tree` | 5 | 25 | N7 C6 UC5 R3 SR2 EP1 L1 | 정령·엘프·수인 | 고대 신목의 숨결 (0.006 pt/s) | 미친박사의 연구실 50% → ✦4,500 |
+| 심연의 마왕성 `demon_castle` | 6 | 25 | N7 C6 UC5 R3 SR2 EP1 L1 | 마족·언데드·몬스터 | 마왕성의 권능 (0.008 pt/s) | 정령의 고대 신목 50% → ✦5,500 |
+| 천공의 성역 `celestial_sanctuary` | 7 | 25 | N7 C6 UC5 R3 SR2 EP1 L1 | 천족·인간·정령 | 성역의 축복 (0.010 pt/s) | 심연의 마왕성 50% → ✦7,000 |
+| 뒤틀린 차원의 틈 `twisted_rift` | 8 | 15 | N3 C3 UC3 R2 SR2 EP1 L1 | 이계의 존재·피조물·마족 | 차원의 균열파 (0.012 pt/s) | **자동** — 루드비히 + 변이된 다리 여섯 키메라 + 랜턴 에일린 3장 동시 보유 |
+| 신들의 황금 신전 `golden_pantheon` | 9 | 15 | N3 C3 UC3 R2 SR1 EP1 L1 **M1** | 신·천족·정령 | 황금 신전의 영광 (0.015 pt/s) | **자동** — 마스터(시리즈 100%) 3개 달성 |
+
+- 마스터: 고대 신목의 수호자 · 심연의 정복자 · 천공의 대수호자 · 차원의 틈을 걷는 자 · 만신전의 대제사장
+- R 이상 네임드: 실비아·리나·토른 / 제피르·나이아 / 실바누스 / 아리엘라, 카인·모르가나·고르곤 / 릴리스·벨리알 / 바알 / 말가니스, 가브리온·클레어·미카엘라 / 세라피나·우리엘 / 라지엘 / 아우렐리온, 제라스·카직 / 보르그·니알라 / 아자토스 / 크툴라, 카산드라·레오나스 / 솔라리스 / 모이라 / 아스트라 / **아르카온(M)**
+- 콘택트 시트: `art/spirit_tree_contact_sheet.jpg` · `art/demon_castle_contact_sheet.jpg` · `art/celestial_sanctuary_contact_sheet.jpg` · `art/twisted_rift_contact_sheet.jpg` · `art/golden_pantheon_contact_sheet.jpg`
+
+### 신규 종족 5종
+
+| 종족 | 그룹 | 특성 | 구현 |
+| --- | --- | --- | --- |
+| `spirit` 정령 | 영적·인공 존재 | 마일리지 환급 (0.10 %p) | 마일리지를 쓸 때 그만큼(상한 50%) 되돌려받는다 — `spendMileage()` |
+| `demon` 마족 | 초월·혼돈 존재 | 기본 포인트 배율 (0.05 %p) | 기본 적립량에 배율로 곱해진다(기존 `demonMult`) |
+| `celestial` 천족 | 초월·신성 존재 | 고등급 확률 보정 (0.04 %p) | EP 이상 가중치를 올린다(기존 `celestial`) |
+| `otherworld` 이계의 존재 | 초월·혼돈 존재 | 차원의 대박 보너스 (0.05 %p) | 약탈자 카드가 없어도 대박 판정이 돌고, 확률·보너스가 함께 오른다 |
+| `god` 신 | 초월·신성 존재 | 신의 가호 (0.03 %p) | 적립 전체에 곱해지고 오프라인 효율에도 절반만큼 붙는다 |
+
+### 자동 해금(`autoUnlock`)
+
+`futureSeries` 항목이 `autoUnlock`을 가지면 마일리지 구매 대상이 아니고, 조건을 채운 순간 `state.unlockedSeries`에 들어갑니다.
+
+```json
+{ "type": "cards", "cardIds": ["ludwig", "six_legged_mutant_chimera", "eileen"] }
+{ "type": "masters", "count": 3 }
+```
+
+- `engine.js`: `autoUnlockInfo()`(달성도 계산) + `checkAutoUnlock()`(즉시 해금). 팩 개봉·일일 팩·암시장 구매·튜토리얼 팩 결과에 `newlyUnlockedSeries`로 실리고, 앱을 다시 열 때(`loadState`)도 확인합니다.
+- `unlockSeries()`는 자동 해금 팩을 `reason:'auto'`로 거절합니다(마일리지 차감 없음).
+- 화면: 상점 `미확인 카드팩`은 구매 버튼 대신 **`조건 달성 시 자동 해금` 배지 + 현재 달성도**(`2/3장 수집`, `마스터 1/3개`)와 진행 바를 보여 주고, 도감 자물쇠(`🔓 ???`)를 누르면 같은 조건·달성도가 나옵니다. 열리는 순간 골드 토스트로 알립니다.
+- 카드 이름은 해금 전까지 숨기고, 남은 카드 수만 알려 줍니다.
+
+## 7. 구현된 기능 (기획서 v1.3)
 
 - **튜토리얼**: 첫 실행 시 톰이 확정 5장 팩을 건네고, 뽑기 → 도감 → 방치 포인트 → 상점/업그레이드를 4단계(30초 내외)로 안내한 뒤 자유 플레이. 건너뛰기 가능.
 - **하단 4탭**: 카드팩 · 도감 · 업그레이드 · 상점. 홈(선술집 탁자)은 상단 제목을 누르면 돌아옵니다.
@@ -200,18 +240,19 @@
 - **카드팩**: 해금한 시리즈 책갈피 선택, 1팩(5장) / 10팩 연속(50장, 에픽 이상 보너스 + 행운의 촛불 영향), 에픽 이상 강조 연출, 일일 무료 팩, 수집 업적 게시판(6종).
 - **도감**: 시리즈 책갈피 + 미확인 팩 자물쇠/힌트, 미보유 실루엣(???), 카드 상세(확대 일러스트·성급·종족 로어·카드 로어·한 줄 대사·누적 획득·특성 기여·진열 버튼), 수집률/마스터 보너스 미리보기, 시리즈 특성 표시.
 - **업그레이드**: 카드 성급 ★1~★5(★3 광택, ★5 금박·홀로그램), 공용 업그레이드 5종.
-- **상점**: 미확인 카드팩 해금(조건·마일리지), 암시장 3~4칸(자동 갱신 + 하루 1회 무료 수동, 이후 마일리지 최대 5회), 상인의 비법 3종.
+- **상점**: 미확인 카드팩 해금(조건·마일리지, 자동 해금 팩은 달성도 표시), 암시장 3~4칸(자동 갱신 + 하루 1회 무료 수동, 이후 마일리지 최대 5회), 상인의 비법 3종.
+- **자동 해금**: 카드 조합·마스터 개수 조건을 채우면 마일리지 없이 히든 팩이 열린다(위 6장).
 - **마스터 보너스**: 시리즈 100% 완성 시 ① 종족 특성 영구 ×2.0 ② 대백과 누적 +10% ③ 칭호·금장. 데이터 확장으로 100%가 깨져도 회수되지 않습니다.
 - **확률표**: N 45 / C 28 / UC 15 / R 7 / SR 3.2 / EP 1.3 / L 0.45 / M 0.05 (합 100.00). M이 없는 팩은 존재 등급만으로 재정규화.
 
-## 7. 데이터 확장 방법
+## 8. 데이터 확장 방법
 
 카드·시리즈·확률·업그레이드는 JSON만 고치면 됩니다. 코드 수정은 필요 없습니다.
 
 1. `app/src/main/assets/data/cards.json`
    - `cards`에 카드 추가(`seriesId`, `race`, `rarity`, `art`, `lore`, `quote`, `named`)
    - `series`에 시리즈 추가(`id`, `name`, `tier`, `master`, 스타트 팩이면 `startPack: true`, 시리즈 특성이 있으면 `trait`)
-   - `futureSeries`의 해금 조건은 `unlock.series` + `rate`
+   - `futureSeries`의 해금 조건은 `unlock.series` + `rate`, 또는 `autoUnlock`(위 6장 참고)
 2. `app/src/main/assets/data/config.json` — 등급 확률표·경제 수치·업그레이드·업적·암시장 규칙·카드 명명 규칙(`naming`)
 3. `python3 tools/build_data.py` — JSON을 앱이 읽는 `assets/js/data.js`로 묶음
 4. 테스트: `node tests/engine.test.js` (data.js와 JSON 원본 일치도 검사)
@@ -226,7 +267,7 @@
 - 데이터 표기: `cards.json`의 `series.startPack`, 각 카드의 `named`(고유 이름 여부)와 `config.json`의 `naming`으로 표현합니다.
 - 검증: `python3 tools/build_data.py`가 규칙 위반 시 빌드를 중단하고, `node tests/engine.test.js`가 같은 규칙을 확인합니다. 스타트 팩의 마스코트 '톰'(인간·L)은 고유 이름을 가진 예외 카드입니다.
 
-## 8. 폴더 구조
+## 9. 폴더 구조
 
 ```
 tavern-card-game/
@@ -242,7 +283,7 @@ tavern-card-game/
 │     │     ├─ css/style.css
 │     │     ├─ js/{data,engine,app}.js
 │     │     ├─ data/{cards,config}.json  # 원본 데이터
-│     │     └─ cards/*.webp          # 카드 일러스트 107장
+│     │     └─ cards/*.webp          # 카드 일러스트 212장
 │     └─ test/java/.../MainActivityLaunchTest.kt
 ├─ tests/{engine,ui,play}.test.js
 ├─ tools/{build_data.py, art-prompts.md}
@@ -251,7 +292,7 @@ tavern-card-game/
 └─ ci/build-apk.yml                  # GitHub App workflows 권한이 없어 .github/ 밖에 보관
 ```
 
-## 9. 빌드와 검증
+## 10. 빌드와 검증
 
 ```bash
 export JAVA_HOME=/workspace/.build/jdk-17.0.21.1+2
@@ -261,18 +302,18 @@ export GRADLE_USER_HOME=/workspace/.build/gradle-home
 
 | 검증 | 결과 (v1.0.6) |
 | --- | --- |
-| 게임 로직 단위 테스트 (`tests/engine.test.js`) | 73 통과 (미친박사의 연구실 구성·해금·피조물 상점 할인 포함) |
-| 화면(jsdom) 테스트 (`tests/ui.test.js`) | 28 통과 (미친박사의 연구실 해금·개봉·도감·피조물 특성 포함) |
+| 게임 로직 단위 테스트 (`tests/engine.test.js`) | 86 통과 (신규 5개 시리즈·12종족·자동 해금·신화 M·정령/신/이계 특성 포함) |
+| 화면(jsdom) 테스트 (`tests/ui.test.js`) | 31 통과 (자동 해금 배지·도감 힌트·저장본 해금 토스트 포함) |
 | 장기 플레이 시뮬레이션 (`tests/play.test.js`) | 1 통과 (4,830장 뽑기) |
 | Robolectric (API 24/34, 화면·캐시·권한·assets·버전) | 8 통과 |
 | `lintDebug` | 오류 0건 |
 | `assembleDebug` | 성공 |
-| `aapt2 dump badging` | package/버전(7 / 1.0.6)/minSdk 24/targetSdk 34 확인 |
+| `aapt2 dump badging` | package/버전(8 / 1.1.0)/minSdk 24/targetSdk 34 확인 |
 | `apksigner verify` | v2 서명 검증 통과 (debug key) |
 
-APK: 6,050,778 bytes · SHA-256 `f53bbf74fda556c9d2603b399b139ad99efcf328f323d793e625f374122f0c2b`
+APK: 11,960,422 bytes · SHA-256 `8154e9f181001799857f074467970244929699a068a17ccb2360341963abe942`
 
-## 10. 알려진 제약
+## 11. 알려진 제약
 
 - 디버그 키로 서명된 APK입니다. 개인 설치에는 문제없지만 플레이 스토어 업로드에는 릴리스 키스토어로 다시 서명해야 합니다.
 - 실기기 설치·플레이 확인은 아직 하지 않았습니다(작업 환경에 안드로이드 기기 없음). 화면은 jsdom + Robolectric으로 구조·동작을 검증했습니다.

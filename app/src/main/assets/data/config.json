@@ -27,7 +27,9 @@
       "monsterChancePerPoint": 0.00002,
       "chanceCapPerSecond": 0.10,
       "bonusSeconds": 30,
-      "monsterBonusPerPoint": 0.01
+      "monsterBonusPerPoint": 0.01,
+      "otherworldChancePerPoint": 0.00005,
+      "otherworldBonusPerPoint": 0.02
     },
     "martDiscountCap": 0.50,
     "encyclopediaPctPerSeries": 0.10,

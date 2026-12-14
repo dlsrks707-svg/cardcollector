@@ -269,7 +269,12 @@
         var demon = raceValue(state, 'demon');
         if (demon > 0) demonMult += demon / 100;
       }
-      return rate * demonMult;
+      var godMult = 1; // 신 '신의 가호': 적립 전체 효율
+      if (races.god) {
+        var god = raceValue(state, 'god');
+        if (god > 0) godMult += god / 100;
+      }
+      return rate * demonMult * godMult;
     }
 
     function offlineMaxHours(state) {
@@ -287,6 +292,10 @@
       if (races.undead) {
         var und = raceValue(state, 'undead');
         if (und > 0) eff += und / 100;
+      }
+      if (races.god) {
+        var godEff = raceValue(state, 'god');
+        if (godEff > 0) eff += godEff / 200; // 신의 가호는 오프라인 효율에도 절반만큼 걸린다
       }
       var pts = Math.floor(rate * counted * eff);
       return {
@@ -342,15 +351,19 @@
       state.points += gained;
       state.stats.pointsEarned += gained;
 
-      // 몬스터 '약탈자의 본능': 일정 확률로 포인트 대박
+      // 몬스터 '약탈자의 본능' + 이계의 존재 '차원의 대박 보너스': 일정 확률로 포인트 대박
       var jackpot = null;
       var monsterPts = raceValue(state, 'monster');
-      if (monsterPts > 0) {
+      var otherPts = raceValue(state, 'otherworld');
+      if (monsterPts > 0 || otherPts > 0) {
         var j = econ.jackpot;
-        var chancePerSec = clamp(j.baseChancePerSecond + monsterPts * j.monsterChancePerPoint, 0, j.chanceCapPerSecond);
+        var chancePerSec = clamp(j.baseChancePerSecond +
+          monsterPts * j.monsterChancePerPoint +
+          otherPts * (j.otherworldChancePerPoint || 0), 0, j.chanceCapPerSecond);
         var chance = 1 - Math.pow(1 - chancePerSec, dt);
         if (rnd() < chance) {
-          var bonusMult = 1 + monsterPts * j.monsterBonusPerPoint;
+          var bonusMult = 1 + monsterPts * j.monsterBonusPerPoint +
+            otherPts * (j.otherworldBonusPerPoint || 0);
           var bonus = rate * j.bonusSeconds * bonusMult;
           state.points += bonus;
           state.stats.pointsEarned += bonus;
@@ -372,10 +385,6 @@
         epicBonus = econ.multiPackEpicBonus;
         var candle = upgradeById.candle;
         if (candle) epicBonus += candle.perLevel * upgradeLevel(state, 'candle');
-        if (races.spirit) {
-          var spirit = raceValue(state, 'spirit');
-          if (spirit > 0) epicBonus += spirit / 100;
-        }
         epicBonus = clamp(epicBonus, 0, 3);
       }
       var celestial = 0; // 천족: 에픽 이상 직접 상승
@@ -451,6 +460,25 @@
       state.stats.mileageEarned += amount;
     }
 
+    // 정령 '마일리지 환급': 마일리지를 쓸 때 일부가 되돌아온다(상한 50%).
+    function mileageRefundRate(state) {
+      if (!races.spirit) return 0;
+      return clamp(raceValue(state, 'spirit') / 100, 0, 0.5);
+    }
+
+    // 마일리지 지출은 전부 이 함수를 지난다. 환급분을 돌려준다.
+    function spendMileage(state, amount) {
+      var cost = Math.max(0, Math.floor(amount));
+      var refund = Math.min(cost, Math.floor(cost * mileageRefundRate(state)));
+      state.mileage -= cost;
+      state.stats.mileageSpent += cost;
+      if (refund > 0) {
+        state.mileage += refund;
+        state.stats.mileageEarned += refund;
+      }
+      return refund;
+    }
+
     /* ---------- 카드팩 ---------- */
 
     function costDiscount(state) {
@@ -508,7 +536,8 @@
         ok: true, cards: results, price: price, multi: multi, packs: packs,
         epicPlus: results.filter(function (r) { return isEpic(r.rarity); }).length,
         newCount: results.filter(function (r) { return r.isNew; }).length,
-        masters: masters, achievements: unlocked
+        masters: masters, achievements: unlocked,
+        newlyUnlockedSeries: checkAutoUnlock(state)
       };
     }
 
@@ -547,7 +576,11 @@
       state.stats.packsOpened += 1;
       state.tutorialDone = true;
       state.tutorialStep = 0;
-      return { ok: true, cards: results, achievements: checkAchievements(state), masters: checkMaster(state) };
+      var tutMasters = checkMaster(state);
+      return {
+        ok: true, cards: results, achievements: checkAchievements(state), masters: tutMasters,
+        newlyUnlockedSeries: checkAutoUnlock(state)
+      };
     }
 
     /* ---------- 일일 ---------- */
@@ -593,7 +626,11 @@
         if (card) results.push(grantCard(state, card, false));
       }
       state.stats.packsOpened += 1;
-      return { ok: true, cards: results, achievements: checkAchievements(state), masters: checkMaster(state) };
+      var dailyMasters = checkMaster(state);
+      return {
+        ok: true, cards: results, achievements: checkAchievements(state), masters: dailyMasters,
+        newlyUnlockedSeries: checkAutoUnlock(state)
+      };
     }
 
     /* ---------- 강화 ---------- */
@@ -619,10 +656,9 @@
       var cost = starCost(state, cardId);
       if (cost === null) return { ok: false, reason: 'max' };
       if (state.mileage < cost) return { ok: false, reason: 'mileage', need: cost };
-      state.mileage -= cost;
-      state.stats.mileageSpent += cost;
+      var refund = spendMileage(state, cost);
       e.star += 1;
-      return { ok: true, star: e.star, cost: cost, multiplier: starMul(state, cardId) };
+      return { ok: true, star: e.star, cost: cost, refund: refund, multiplier: starMul(state, cardId) };
     }
 
     function upgradeCostOf(state, id) {
@@ -748,16 +784,62 @@
 
     /* ---------- 상점 ---------- */
 
+    // autoUnlock 달성도. 카드 조합(type:'cards')과 마스터 개수(type:'masters')를 지원한다.
+    function autoUnlockInfo(state, f) {
+      var a = f && f.autoUnlock;
+      if (!a) return null;
+      if (a.type === 'cards') {
+        var ids = a.cardIds || [];
+        var have = ids.filter(function (id) { return !!state.collection[id]; });
+        return {
+          type: 'cards', cur: have.length, total: ids.length, met: ids.length > 0 && have.length >= ids.length,
+          label: have.length + '/' + ids.length + '장 수집',
+          cardIds: ids.slice(),
+          missing: ids.filter(function (id) { return !state.collection[id]; })
+        };
+      }
+      if (a.type === 'masters') {
+        var need = Math.max(1, a.count || 1);
+        var cur = Object.keys(state.master || {}).length;
+        return {
+          type: 'masters', cur: cur, total: need, met: cur >= need,
+          label: '마스터 ' + Math.min(cur, need) + '/' + need + '개'
+        };
+      }
+      return { type: a.type || 'unknown', cur: 0, total: 1, met: false, label: '조건 미확인' };
+    }
+
+    // 조건을 채운 autoUnlock 시리즈를 마일리지 차감 없이 즉시 연다. 새로 열린 목록을 돌려준다.
+    function checkAutoUnlock(state, now) {
+      var opened = [];
+      futureSeries.forEach(function (f) {
+        if (!f.autoUnlock) return;
+        if (state.unlockedSeries.indexOf(f.id) >= 0) return;
+        if (!cardsOfSeries(f.id).length) return;
+        var info = autoUnlockInfo(state, f);
+        if (!info || !info.met) return;
+        state.unlockedSeries.push(f.id);
+        opened.push({ seriesId: f.id, name: f.name, tier: f.tier, auto: true, at: isNum(now) ? now : nowFn() });
+      });
+      return opened;
+    }
+
     function futureStatus(state, f) {
+      var au = autoUnlockInfo(state, f);
       var target = f.unlock && seriesById[f.unlock.series] ? seriesStats(state, f.unlock.series) : null;
       var rate = target ? target.rate : 0;
       var need = f.unlock ? f.unlock.rate : 0;
       var hasCards = DATA.cards.some(function (c) { return c.seriesId === f.id; });
+      var unlocked = state.unlockedSeries.indexOf(f.id) >= 0;
+      var met = au ? au.met : rate >= need;
       return {
-        id: f.id, name: f.name, tier: f.tier, hint: f.hint, cost: f.costMileage,
-        conditionRate: rate, needRate: need, conditionMet: rate >= need,
-        hasCards: hasCards, unlocked: state.unlockedSeries.indexOf(f.id) >= 0,
-        unlockable: hasCards && rate >= need && state.unlockedSeries.indexOf(f.id) < 0
+        id: f.id, name: f.name, tier: f.tier, hint: f.hint,
+        cost: au ? 0 : f.costMileage,
+        conditionRate: rate, needRate: need,
+        conditionMet: unlocked ? true : met,
+        auto: !!au, autoUnlock: au, autoMet: au ? au.met : false,
+        hasCards: hasCards, unlocked: unlocked,
+        unlockable: !au && hasCards && met && !unlocked
       };
     }
 
@@ -769,13 +851,13 @@
       }
       var st = futureStatus(state, f);
       if (st.unlocked) return { ok: false, reason: 'unlocked' };
+      if (f.autoUnlock) return { ok: false, reason: 'auto', hint: f.hint };
       if (!st.conditionMet) return { ok: false, reason: 'condition', hint: f.hint };
       if (!st.hasCards) return { ok: false, reason: 'no-cards', hint: f.hint };
       if (state.mileage < f.costMileage) return { ok: false, reason: 'mileage', need: f.costMileage };
-      state.mileage -= f.costMileage;
-      state.stats.mileageSpent += f.costMileage;
+      var refund = spendMileage(state, f.costMileage);
       state.unlockedSeries.push(seriesId);
-      return { ok: true, cost: f.costMileage };
+      return { ok: true, cost: f.costMileage, refund: refund };
     }
 
     function marketRarityPool() {
@@ -849,11 +931,10 @@
       }
       if (info.paidLeft <= 0) return { ok: false, reason: 'limit' };
       if (state.mileage < info.paidCost) return { ok: false, reason: 'mileage', need: info.paidCost };
-      state.mileage -= info.paidCost;
-      state.stats.mileageSpent += info.paidCost;
+      var refreshRefund = spendMileage(state, info.paidCost);
       state.daily.paidRefreshes += 1;
       generateMarket(state, t);
-      return { ok: true, free: false, price: info.paidCost };
+      return { ok: true, free: false, price: info.paidCost, refund: refreshRefund };
     }
 
     function buyMarketItem(state, index) {
@@ -862,12 +943,16 @@
       var card = cardById[item.cardId];
       if (!card) return { ok: false, reason: 'gone' };
       if (state.mileage < item.price) return { ok: false, reason: 'mileage', need: item.price };
-      state.mileage -= item.price;
-      state.stats.mileageSpent += item.price;
+      var marketRefund = spendMileage(state, item.price);
       var res = grantCard(state, card, false);
       res.price = item.price;
       state.market.slots.splice(index, 1);
-      return { ok: true, card: res, achievements: checkAchievements(state), masters: checkMaster(state) };
+      var masters = checkMaster(state);
+      return {
+        ok: true, card: res, price: item.price, refund: marketRefund,
+        achievements: checkAchievements(state), masters: masters,
+        newlyUnlockedSeries: checkAutoUnlock(state)
+      };
     }
 
     /* ---------- 확장/내보내기 ---------- */
@@ -908,6 +993,8 @@
       toggleDisplay: toggleDisplay, cardContribution: cardContribution, collectionContribution: collectionContribution,
       achievements: achievements, achievementProgress: achievementProgress, checkAchievements: checkAchievements,
       lockedSeriesList: lockedSeriesList, unlockSeries: unlockSeries, futureStatus: futureStatus,
+      autoUnlockInfo: autoUnlockInfo, checkAutoUnlock: checkAutoUnlock,
+      mileageRefundRate: mileageRefundRate, spendMileage: spendMileage,
       marketPrice: marketPrice, generateMarket: generateMarket, ensureMarket: ensureMarket,
       refreshMarket: refreshMarket, refreshInfo: refreshInfo, buyMarketItem: buyMarketItem,
       getCard: getCard, getSeries: getSeries, getRarity: getRarity,

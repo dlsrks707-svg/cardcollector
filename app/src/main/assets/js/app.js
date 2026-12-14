@@ -10,7 +10,7 @@
   if (!DATA) return;
   var E = window.TavernEngine.createEngine(DATA);
   var SAVE_KEY = DATA.config.saveKey || 'tavern.save.v1';
-  var APP_VERSION = '1.0.6';
+  var APP_VERSION = '1.1.0';
 
   var $ = function (sel) { return document.querySelector(sel); };
   var modalRoot = $('#modalRoot');
@@ -56,6 +56,8 @@
     if (!raw) {
       st.tutorialDone = false;
     }
+    // 저장본을 열 때 이미 조건을 채운 자동 해금 팩이 있으면 바로 연다.
+    ui.autoUnlockedOnLoad = E.checkAutoUnlock(st, Date.now());
     return st;
   }
 
@@ -258,7 +260,7 @@
         (m ? '<span class="gold-dot">❖</span> ' : '') + esc(s.name) + '</button>';
     });
     E.lockedSeriesList(state).forEach(function (l) {
-      marks.push('<button class="bookmark locked" data-action="locked-hint" data-id="' + l.id + '">🔒 ???</button>');
+      marks.push('<button class="bookmark locked' + (l.auto ? ' auto' : '') + '" data-action="locked-hint" data-id="' + l.id + '">' + (l.auto ? '🔓' : '🔒') + ' ???</button>');
     });
     $('#bookmarks').innerHTML = marks.join('');
 
@@ -354,6 +356,19 @@
       return rank(a) - rank(b) || a.tier - b.tier;
     });
     var locked = lockedAll.slice(0, 3).map(function (l) {
+      // 조건 달성 시 저절로 열리는 팩: 구매 버튼 대신 달성도와 배지를 보여 준다.
+      if (l.auto) {
+        var au = l.autoUnlock || { cur: 0, total: 1, label: '', met: false };
+        var autoPct = au.total ? Math.min(100, Math.round(au.cur / au.total * 100)) : 0;
+        return '<div class="locked-pack auto"><div class="lock-ic">' + (l.unlocked ? '✅' : '🔓') + '</div>' +
+          '<div><div class="nm">' + (l.unlocked ? esc(l.name) : '미확인 카드팩 · 티어 ' + l.tier) +
+          ' <span class="auto-badge">조건 달성 시 자동 해금</span></div>' +
+          '<div class="hn">' + esc(l.hint) + '</div>' +
+          '<div class="prg">달성도 ' + esc(au.label) + '</div>' +
+          '<span class="auto-bar"><i style="width:' + autoPct + '%"></i></span>' +
+          '<button class="btn small" disabled>' + (l.unlocked ? '해금 완료' : (au.met ? '해금 처리 중' : '자동 해금 대기')) + '</button>' +
+          '</div></div>';
+      }
       var cond = l.conditionRate > 0 ? Math.round(l.conditionRate * 100) + '% / ' + Math.round(l.needRate * 100) + '%' : '조건 미시작';
       var label, dis = true;
       if (l.unlocked) { label = '해금 완료'; }
@@ -546,13 +561,26 @@
   function showLockedHint(id) {
     var l = E.lockedSeriesList(state).filter(function (x) { return x.id === id; })[0];
     if (!l) return;
+    var body;
+    if (l.auto) {
+      var au = l.autoUnlock;
+      body = '<div class="detail-lore" style="margin-top:12px">' + esc(l.hint) + '</div>' +
+        '<div class="detail-rows">' +
+        '<div class="detail-row"><span>해금 방식</span><b class="done">조건 달성 시 자동 해금</b></div>' +
+        '<div class="detail-row"><span>조건</span><b>' + (au.type === 'cards' ? '지정된 카드 ' + au.total + '장 동시 보유' : '마스터 ' + au.total + '개 달성') + '</b></div>' +
+        '<div class="detail-row"><span>현재 달성도</span><b>' + esc(au.label) + '</b></div>' +
+        '<div class="detail-row"><span>해금 비용</span><b>자동 (✦ 0)</b></div></div>' +
+        (au.type === 'cards' && au.missing && au.missing.length
+          ? '<p class="hint" style="margin-top:8px">아직 모으지 못한 카드 ' + au.missing.length + '장</p>' : '');
+    } else {
+      body = '<div class="detail-lore" style="margin-top:12px">' + esc(l.hint) + '</div>' +
+        '<div class="detail-rows"><div class="detail-row"><span>해금 조건</span><b>' + Math.round(l.needRate * 100) + '% 수집</b></div>' +
+        '<div class="detail-row"><span>현재</span><b>' + Math.round(l.conditionRate * 100) + '%</b></div>' +
+        '<div class="detail-row"><span>해금 비용</span><b>✦ ' + nf(l.cost) + '</b></div></div>';
+    }
     openModal(
       '<h3>봉인된 카드팩</h3>' +
-      '<p class="sub">상인의 보따리에서 아직 묶여 있는 팩</p>' +
-      '<div class="detail-lore" style="margin-top:12px">' + esc(l.hint) + '</div>' +
-      '<div class="detail-rows"><div class="detail-row"><span>해금 조건</span><b>' + Math.round(l.needRate * 100) + '% 수집</b></div>' +
-      '<div class="detail-row"><span>현재</span><b>' + Math.round(l.conditionRate * 100) + '%</b></div>' +
-      '<div class="detail-row"><span>해금 비용</span><b>✦ ' + nf(l.cost) + '</b></div></div>'
+      '<p class="sub">상인의 보따리에서 아직 묶여 있는 팩</p>' + body
     );
   }
 
@@ -624,10 +652,23 @@
     renderAll();
     showReveal(r, multi ? '10팩 연속 개봉' : '카드팩 개봉');
     pendingRewards(r);
+    announceAutoUnlock(r);
   }
 
   function pendingRewards(result) {
     ui._rewards = { masters: result.masters || [], achievements: result.achievements || [] };
+  }
+
+  // 자동 해금 안내: 팩 개봉·암시장 구매·저장본 열기 어디서 열려도 같은 문구로 알린다.
+  function announceAutoUnlock(result) {
+    var list = (result && result.newlyUnlockedSeries) || [];
+    if (!list.length) return;
+    list.forEach(function (s, i) {
+      setTimeout(function () { toast('자동 해금 · ' + s.name + ' 카드팩이 열렸다', 'gold'); }, 150 * (i + 1));
+    });
+    if (typeof flare === 'function') flare();
+    save();
+    renderAll();
   }
 
   function consumeRewards() {
@@ -699,6 +740,7 @@
         if (!d.ok) { toast('오늘 무료 팩은 이미 받았다'); break; }
         save(); renderAll(); showReveal(d, '선술집 주인의 선물');
         pendingRewards(d);
+        announceAutoUnlock(d);
         break;
       }
       case 'claim-offline': {
@@ -727,13 +769,14 @@
         var b = E.buyMarketItem(state, idx);
         if (!b.ok) { toast('마일리지가 부족하다'); break; }
         toast('✦ ' + nf(b.price) + ' 로 ' + b.card.name + ' 을(를) 샀다', 'gold');
-        save(); renderAll(); pendingRewards(b); consumeRewards();
+        save(); renderAll(); pendingRewards(b); consumeRewards(); announceAutoUnlock(b);
         break;
       }
       case 'unlock-series': {
         var un = E.unlockSeries(state, id);
         if (!un.ok) {
           if (un.reason === 'condition') toast('아직 수집 조건을 채우지 못했다');
+          else if (un.reason === 'auto') toast('이 팩은 조건을 채우면 저절로 열린다');
           else if (un.reason === 'no-cards') toast('이 팩의 카드가 아직 준비되지 않았다');
           else if (un.reason === 'mileage') toast('마일리지가 부족하다 (✦ ' + nf(un.need) + ')');
           else toast('해금할 수 없다');
@@ -755,6 +798,7 @@
         save(); renderAll();
         showReveal(tr, '톰의 튜토리얼 팩');
         pendingRewards(tr);
+        announceAutoUnlock(tr);
         break;
       }
       case 'tut-codex':
@@ -856,6 +900,13 @@
     E.ensureMarket(state, Date.now());
     renderAll();
     startTimers();
+    if (ui.autoUnlockedOnLoad && ui.autoUnlockedOnLoad.length) {
+      ui.autoUnlockedOnLoad.forEach(function (s) {
+        toast('자동 해금 · ' + s.name + ' 카드팩이 열렸다', 'gold');
+      });
+      ui.autoUnlockedOnLoad = null;
+      save();
+    }
     if (p && p.points > 0) {
       showOffline();
     } else if (!state.tutorialDone) {

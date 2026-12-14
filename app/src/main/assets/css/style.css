@@ -518,6 +518,18 @@ h1, h2, h3, p { margin: 0; }
 .locked-pack .nm { font-size: 12.5px; color: #dcc6a4; }
 .locked-pack .hn { font-size: 10.5px; color: #a7906f; line-height: 1.45; margin-top: 2px; }
 .locked-pack .prg { font-size: 10px; color: #c9a86a; margin-top: 3px; }
+.locked-pack.auto .lock-ic { opacity: 1; }
+.auto-badge {
+  display: inline-block; margin-left: 4px; padding: 1px 5px; border-radius: 6px;
+  font-size: 9px; letter-spacing: .2px; color: #ffd991;
+  background: rgba(126, 240, 224, .12); border: 1px solid rgba(126, 240, 224, .45);
+}
+.auto-bar {
+  display: block; height: 4px; margin-top: 4px; border-radius: 2px;
+  background: rgba(106, 71, 36, .55); overflow: hidden;
+}
+.auto-bar i { display: block; height: 100%; background: linear-gradient(90deg, #7ef0e0, #ffd991); }
+.bookmark.locked.auto { border-color: rgba(126, 240, 224, .45); }
 
 /* ---------- 하단 탭 ---------- */
 .tabbar {

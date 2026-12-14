@@ -215,3 +215,155 @@ PY
 
 변환·콘택트 시트 생성은 `python3 tools/make_mad_lab_art.py` 하나로 처리합니다.
 (5×5 시트 `art/mad_lab_contact_sheet.jpg`, 등급 배지·이름 라벨 포함.)
+
+---
+
+# 신규 5개 시리즈 105종 (v1.1.0)
+
+공통 접두: `vertical portrait orientation, tall 2:3 composition, `
+공통 접미: `, bold thick black outlines, flat cel shading, high contrast western cartoon style like Panty and Stocking with Garterbelt, saturated colors, no text, no letters, no border, no frame`
+
+## 정령의 고대 신목 (v1.1.0)
+
+공통 배경: `ancient colossal world tree with glowing bioluminescent moss, huge twisted roots, a mossy spring between the roots, floating leaves and fireflies, deep green and gold forest canopy`
+
+| 파일 | 프롬프트 요지 |
+| --- | --- |
+| `leaf_whisper_child.png` | a small translucent child spirit made of drifting leaves, glowing green eyes, cupped hands holding one leaf, floating among giant tree roots |
+| `acorn_gatherer_squirrel.png` | waist-up portrait of a cheerful beastfolk squirrel girl with fluffy ears and a big bushy tail, cheeks stuffed with acorns, wicker basket of acorns, patched green vest |
+| `sapling_tender.png` | waist-up portrait of a gentle elf gardener kneeling beside a glowing sapling, clothes woven from leaves, watering it with a small clay pot, singing softly |
+| `moss_spring_sprite.png` | a playful water spirit shaped from a splashing spring, mossy green hair, water droplets orbiting it, sitting in a mossy pool between roots |
+| `bark_scraper_beaver.png` | waist-up portrait of a sturdy beastfolk beaver with a flat tail and buck teeth, holding a chisel and a strip of dead bark, leather apron |
+| `root_path_guide.png` | waist-up portrait of a lean elf guide with a lantern and a knotted walking stick, pointing down a root tunnel, mossy hood |
+| `dew_drop_wisp.png` | a tiny glowing dewdrop spirit shaped like a round flame, hanging from a leaf tip at dawn, rainbow refractions in the drop |
+| `wind_chime_herbalist.png` | waist-up portrait of an elf herbalist with a basket of herbs, small brass wind chimes hanging from her staff, head tilted listening to the wind |
+| `tree_hollow_bee_keeper.png` | waist-up portrait of a beastfolk bear keeper holding a honeycomb frame, calm bees circling him, thick leather gloves, a tree hollow full of honeycomb behind him |
+| `mossy_beetle_herder.png` | waist-up portrait of a small beastfolk herder with a shepherd's crook, driving a herd of round beetles covered in moss along a root path |
+| `root_knot_carver.png` | waist-up portrait of an old elf woodcarver shaping a root knot with a small chisel, wood shavings on his lap, calm satisfied smile |
+| `spring_water_bearer.png` | a spirit made of clear water carrying a cracked wooden bucket that spills nothing, walking along a giant root |
+| `glow_moth_lamp_lighter.png` | a spirit lamplighter surrounded by a swarm of glowing white moths, holding a long pole with a small flame, night forest path |
+| `old_grove_singer.png` | waist-up portrait of an elderly elf singer with her ear pressed to a giant tree trunk, eyes closed, faint musical notes in the air, leaf cloak |
+| `thicket_warden.png` | waist-up portrait of a beastfolk wolf warden half hidden in a dense thicket, wary eyes, one hand raised in warning, worn leather armor |
+| `four_season_sprite.png` | a spirit split into four seasonal halves swirling around one body: spring blossoms, summer green, autumn red leaves and winter frost |
+| `bark_armor_shaper.png` | waist-up portrait of a strong elf artisan hammering layered bark armor on a wooden anvil, leaf apron, focused eyes |
+| `root_bridge_builder.png` | waist-up portrait of a beastfolk otter builder weaving thick roots into a rope bridge over a gorge, coil of rope on his shoulder |
+| `sylvia.png` | waist-up portrait of a young elf spirit-summoner named Sylvia in a dark green robe with silver runes, one hand raised with a small wind spirit circling her fingers, seven small scars on her forearm |
+| `lina.png` | waist-up portrait of a graceful elf dancer named Lina mid-spin among falling leaves, layered green skirts, bare feet on moss, joyful expression |
+| `torn.png` | waist-up portrait of a massive beastfolk boar guardian named Torn, bark-like hide, roots coiling around his arms, kind earthy eyes |
+| `zephyr.png` | a majestic wind spirit king made of swirling green wind currents, crown of leaves, translucent body, the forest bending around him |
+| `naia.png` | an elegant water spirit queen with flowing liquid hair and a dress of falling water, sitting in a spring with ripples and small fish |
+| `silvanus.png` | a colossal ancient guardian spirit of the world tree, body of bark and antlers, standing among the roots, tiny lights of the forest around him |
+
+## 심연의 마왕성 (v1.1.0)
+
+공통 배경: `a vast black demon castle interior with bone arches, iron chandeliers of black candles, crimson banners, cracked stone floor, embers floating in dark air`
+
+| 파일 | 프롬프트 요지 |
+| --- | --- |
+| `gate_bone_porter.png` | a skeleton porter carrying a huge wooden crate, a couple of ribs cracked, bone castle gate behind him |
+| `soot_imp_sweeper.png` | a tiny soot-covered imp sweeper with a broom and bucket, black soot on his horns and cheeks, proud grin |
+| `cave_bat_servant.png` | a small bat servant holding a tiny scroll in its feet, big ears, underground cave corridor |
+| `iron_cage_rat.png` | a scruffy rat squeezing between iron bars with a bread crumb in its mouth, dungeon cell |
+| `candle_wax_ghoul.png` | a ghoul covered in hardened white candle wax, holding a candle snuffer, castle corridor |
+| `rack_oil_apprentice.png` | a nervous young demon apprentice oiling a wooden rack with a small oil can, listening to the creak |
+| `grave_dirt_ghoul.png` | a ghoul with a shovel and a bundle of grave dirt, simple tombstones below the castle |
+| `blood_cellar_butler.png` | waist-up portrait of an elegant demon butler holding a dark red wine bottle, polite bow, cellar racks of bottles |
+| `chain_whip_overseer.png` | waist-up portrait of a burly demon overseer with a coiled chain whip over his shoulder, shouting an order, no cruelty on his face |
+| `crypt_moth_swarm.png` | a cloud of pale crypt moths eating the cloth covering an ossuary box, bones untouched behind them |
+| `bone_glue_cook.png` | an undead cook stirring a huge pot of bone glue, stained apron, steam rising |
+| `hell_hound_kennel_keeper.png` | waist-up portrait of a demon kennel keeper with a bucket of meat, three wary hellhounds watching him |
+| `tombstone_scribe.png` | an undead scribe carving a name into a tombstone with a chisel, list of names on a board |
+| `abyss_forge_smith.png` | waist-up portrait of a demon smith hammering a glowing sword on an anvil, black flames in the forge, sparks |
+| `soul_lantern_keeper.png` | an undead keeper hanging a lantern with a faint soul inside, a corridor of hundreds of lanterns behind him |
+| `gargoyle_roof_watcher.png` | a stone gargoyle crouched on a castle roof, wings half open, glowing eyes, night sky |
+| `blood_pact_notary.png` | waist-up portrait of a demon notary with a quill and a blood-red contract, wax stamp on the desk, thin polite smile |
+| `grave_wreath_weaver.png` | an undead weaver making a funeral wreath with thorns left on the stems, coffin flowers |
+| `cain.png` | waist-up portrait of a hellfire swordsman named Cain in black armor, flaming sword drawn, candles going out around him |
+| `morgana.png` | waist-up portrait of a blood mage named Morgana in a crimson robe, glowing magic circle, one small cut on her palm |
+| `gorgon.png` | waist-up portrait of a huge black-iron gate guardian named Gorgon with a tower shield, glowing amber eyes, castle gate behind him |
+| `lilith.png` | waist-up portrait of a noble demon lady named Lilith with small horns, elegant black dress, shelves of glass jars holding dreams |
+| `belial.png` | waist-up portrait of a bone-winged demon general named Belial, skeletal wings spread, risen soldiers behind him |
+| `baal.png` | a colossal abyss lord named Baal as a shadowy giant, one hand hovering over a distant castle, deep red eyes |
+| `malganis.png` | waist-up portrait of the first demon king named Malganis on the highest tower, long dark cloak, a contract scroll in his hand, deliberately looking away from the city below |
+
+## 천공의 성역 (v1.1.0)
+
+공통 배경: `a floating white marble sanctuary above the clouds, golden bells, tall arches with colored light, drifting cloud floor, radiant sky`
+
+| 파일 | 프롬프트 요지 |
+| --- | --- |
+| `bell_ringer_acolyte.png` | waist-up portrait of a young human acolyte holding a bell rope with both hands, holding his breath, marble belfry |
+| `cloud_sheep_herder.png` | waist-up portrait of a celestial shepherd with fluffy cloud sheep, his back wet from rain-heavy sheep, sky meadow |
+| `feather_sweeper.png` | waist-up portrait of a human sweeper with a broom and a sack full of white feathers, marble hall |
+| `light_moth_chorister.png` | a small glowing moth spirit in a choir robe singing at the back row, wings folded like a book |
+| `stair_mason.png` | waist-up portrait of a human mason carving a white marble stair that fades into the clouds, chisel and mallet |
+| `prayer_candle_maker.png` | waist-up portrait of a human candle maker holding a candle that lights itself, warm workshop |
+| `mist_veil_spirit.png` | a spirit of soft mist spreading a thin veil over the lower sanctuary, gentle face |
+| `hymn_book_binder.png` | waist-up portrait of a human bookbinder stitching a hymnal with white thread, stacks of songbooks |
+| `holy_water_bearer.png` | waist-up portrait of a priest carrying two buckets of glowing holy water before sunrise, quiet smile |
+| `dawn_bell_herald.png` | waist-up portrait of a celestial herald with small white wings and a hand bell, announcing dawn above the clouds |
+| `cloud_loom_weaver.png` | waist-up portrait of a celestial weaver at a loom made of clouds, weaving translucent cloth |
+| `candle_wisp_keeper.png` | a spirit keeper holding a candle burning with a blue flame, a small record book in the other hand |
+| `wing_feather_fletcher.png` | waist-up portrait of a celestial fletcher plucking a feather from his own wing to fletch an arrow, calm expression |
+| `choir_conductor.png` | waist-up portrait of a human choir conductor with open palms, a choir of soft light behind him, intense focus |
+| `halo_polisher.png` | waist-up portrait of a celestial polishing a floating golden halo with a cloth, a glass bowl of broken halo shards beside him |
+| `storm_glass_reader.png` | waist-up portrait of a celestial astrologer reading a storm glass full of tiny lightning, storm clouds behind |
+| `reliquary_keeper.png` | waist-up portrait of a human keeper checking small thermometers among glass reliquaries, careful hands |
+| `lightwell_tender.png` | a spirit kneeling beside a well of pure light, blowing softly into the light |
+| `gabrion.png` | waist-up portrait of a paladin commander named Gabrion in ornate white and gold armor with an unreadable engraved crest, stern kind face |
+| `claire.png` | waist-up portrait of a holy maiden named Claire kneeling on the lowest marble step at dawn, hands together, soft sunrise light |
+| `mikaela.png` | waist-up portrait of a celestial guardian named Mikaela holding a long sky spear at the sanctuary gate, wings folded, questioning gaze |
+| `seraphina.png` | waist-up portrait of a six-winged archangel named Seraphina healing a wound by covering it with her wings, gentle tired smile |
+| `uriel.png` | waist-up portrait of a thunder-winged angel named Uriel with wings mid-clap, a small gentle thunderclap, unafraid children below |
+| `raziel.png` | waist-up portrait of an angel of judgment named Raziel holding a huge balance scale weighing a small glowing soul, solemn |
+| `aurelion.png` | waist-up portrait of the archangel commander named Aurelion, wings spread wide, all the light of the sanctuary gathered around him, clouds parting |
+
+## 뒤틀린 차원의 틈 (v1.1.0)
+
+공통 배경: `a vertical glowing rift in the air above a ruined room, mirrored shards floating, blue violet void light, doubled and distorted architecture`
+
+| 파일 | 프롬프트 요지 |
+| --- | --- |
+| `rift_scrap_picker.png` | waist-up portrait of a hooded otherworld figure picking strange alloy scraps near a glowing rift, a bag of odd metal on his back |
+| `mirror_shard_crawler.png` | a creature made of crawling mirror shards, a different face in every shard, dragging itself across the floor |
+| `gear_wraith.png` | a wraith made of broken clock gears, a ticking spring in its chest, distorted clock shadows |
+| `void_ink_copier.png` | waist-up portrait of an otherworld scribe writing with black void ink, letters vanishing and reappearing on the page |
+| `hollow_armor_sentry.png` | an empty suit of armor standing guard with a halberd, nothing inside the helmet but darkness |
+| `static_imp.png` | a small imp with hair standing up from static electricity, one sparking finger held out in greeting |
+| `rift_compass_maker.png` | waist-up portrait of a construct artisan assembling a brass compass whose needle points at the rift, tiny tools |
+| `shadow_tailor.png` | waist-up portrait of an otherworld tailor cutting a living shadow with large scissors, coats made of shadow hanging behind him |
+| `eclipse_herald.png` | waist-up portrait of a demon herald appearing during an eclipse, dark sun behind him, one finger raised as if speaking |
+| `zerath.png` | waist-up portrait of a dimensional hunter named Zerath with seven different weapons strapped on his back, scarred leather coat |
+| `kajik.png` | waist-up portrait of a void tracker named Kajik reading an empty gap in the air shaped like a person, hooded cloak |
+| `vorg.png` | waist-up portrait of a mechanical archivist named Vorg holding a glass record plate with both hands, brass body, careful posture |
+| `niala.png` | waist-up portrait of a mirror illusionist named Niala, her reflection in a tall mirror speaking on its own, silver veil |
+| `azathoth.png` | a rift watcher named Azathoth, many calm eyes inside a tear in reality, no mouth, eerie stillness around it |
+| `cthula.png` | a colossal sleeper beyond the rift, tentacled silhouette under a swelling dark ocean, one eye opening |
+
+## 신들의 황금 신전 (v1.1.0)
+
+공통 배경: `a golden temple hall with massive gilded columns carved with divine names, floating censers of incense, warm golden light falling from above, polished marble floor`
+
+| 파일 | 프롬프트 요지 |
+| --- | --- |
+| `gold_leaf_polisher.png` | waist-up portrait of a celestial polisher carefully wiping one gold leaf on a giant temple column, a small jar of new gold leaf beside him |
+| `incense_keeper.png` | a spirit keeper tending a golden incense burner, thin smoke curling up toward a carved divine name |
+| `offering_basket_bearer.png` | waist-up portrait of a minor god carrying a heavy basket of offerings, no altar of his own, slightly confused proud smile |
+| `hymn_organist.png` | waist-up portrait of a celestial organist at a giant golden organ, one key deliberately left unpressed under his hand |
+| `libation_pourer.png` | waist-up portrait of a god pouring wine into many golden cups, his own cup empty at his belt |
+| `star_chart_copier.png` | a spirit copying the constellations of a temple ceiling onto paper, star chart in hand |
+| `oracle_attendant.png` | waist-up portrait of a celestial attendant at an oracle gate holding a name ledger and quill, strict polite expression |
+| `thunder_drum_keeper.png` | waist-up portrait of a god holding a drumstick above a huge thunder drum, his hand trembling slightly, storm clouds above |
+| `dawn_gate_keeper.png` | a spirit opening a massive temple gate at the exact moment of sunrise, first light through the crack |
+| `cassandra.png` | waist-up portrait of an oracle priestess named Cassandra speaking with three fingers raised, divine golden light around her head |
+| `leonas.png` | waist-up portrait of a golden shield knight named Leonas holding a huge shield carved with many god names, most names dark and one glowing |
+| `solaris.png` | waist-up portrait of a solar herald named Solaris standing on the temple roof catching the first light of dawn in both hands |
+| `moira.png` | waist-up portrait of a fate goddess named Moira weaving glowing threads of fate, a wall of thread skeins marked with old cuts behind her |
+| `astra.png` | waist-up portrait of a star goddess named Astra lighting a single star in the highest temple tower, countless dark stars around her |
+| `archaon.png` | waist-up portrait of a primordial creator god named Archaon, calm and immense, a small golden temple resting on his open palm, cosmic stars behind him around him |
+
+원본은 1024×1536 PNG입니다. APK 탑재본은 2:3 중앙 크롭 후 480×720 WebP(quality 76)로 변환했습니다.
+
+```bash
+python3 tools/make_new_series_art.py   # 105장 WebP 변환 + 시리즈별 콘택트 시트 5장
+```

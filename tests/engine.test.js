@@ -59,10 +59,11 @@ test('데이터: 시작의 선술집 7종 캐릭터가 모두 있다', function 
     ok(names.indexOf(n) >= 0, n + ' 카드 누락');
   });
   eq(DATA.cards.filter(function (c) { return c.seriesId === 'tavern_of_beginnings'; }).length, 7);
-  eq(DATA.cards.length, 107);
+  eq(DATA.cards.length, 212);
   var races = {};
   DATA.cards.forEach(function (c) { races[c.race] = true; });
-  ['human', 'dwarf', 'monster', 'elf', 'beastfolk', 'undead', 'construct'].forEach(function (r) { ok(races[r], r + ' 종족 카드 없음'); });
+  ['human', 'dwarf', 'monster', 'elf', 'beastfolk', 'undead', 'construct', 'spirit', 'demon', 'celestial', 'otherworld', 'god'].forEach(function (r) { ok(races[r], r + ' 종족 카드 없음'); });
+  eq(Object.keys(DATA.races).length, 12, '종족은 12종');
 });
 
 test('데이터: 산골마을 25종 — 등급 구성·시리즈 특성·명명 규칙', function () {
@@ -292,6 +293,192 @@ test('데이터: 시끌벅적 미친박사의 연구실 25종 — 등급 구성�
   eq(ep.race, 'dwarf');
 });
 
+function seriesCards(id) {
+  return DATA.cards.filter(function (c) { return c.seriesId === id; });
+}
+function rarityCounts(cards) {
+  var got = {};
+  cards.forEach(function (c) { got[c.rarity] = (got[c.rarity] || 0) + 1; });
+  return got;
+}
+function checkSeriesBasics(id, name, tier, masterTitle, traitName, traitPer, cost, unlockFrom) {
+  var s = DATA.series.filter(function (x) { return x.id === id; })[0];
+  ok(s, name + ' 시리즈 누락');
+  eq(s.name, name);
+  eq(s.tier, tier);
+  eq(s.startPack, false);
+  eq(s.open, false);
+  eq(s.master.title, masterTitle);
+  eq(s.master.raceMultiplier, 2.0);
+  eq(s.master.encyclopediaPct, 0.1);
+  ok(s.trait && s.trait.name === traitName, name + ' 시리즈 특성');
+  eq(s.trait.perPoint, traitPer);
+  eq(s.trait.unit, 'pt/s');
+  ok(s.description.length > 20, name + ' 시리즈 설명');
+  var f = DATA.futureSeries.filter(function (x) { return x.id === id; })[0];
+  ok(f, '미확인 카드팩 목록에 ' + name + ' 이 있어야 함');
+  eq(f.tier, tier);
+  eq(f.costMileage, cost);
+  if (unlockFrom) {
+    eq(f.unlock.series, unlockFrom);
+    eq(f.unlock.rate, 0.5);
+  }
+  return { series: s, future: f };
+}
+
+test('데이터: 정령의 고대 신목 25종 — 정령 종족·시리즈 특성·해금 조건', function () {
+  checkSeriesBasics('spirit_tree', '정령의 고대 신목', 5, '고대 신목의 수호자', '고대 신목의 숨결', 0.006, 4500, 'mad_lab');
+  var sp = DATA.races.spirit;
+  ok(sp, '정령 종족 누락');
+  eq(sp.name, '정령');
+  eq(sp.group, '영적·인공 존재');
+  eq(sp.trait.name, '마일리지 환급');
+  eq(sp.trait.perPoint, 0.10);
+  eq(sp.trait.unit, '%');
+  ok(sp.lore.length > 20, '정령 종족 로어');
+
+  var cards = seriesCards('spirit_tree');
+  eq(cards.length, 25);
+  eq(JSON.stringify(rarityCounts(cards)), JSON.stringify({ N: 7, C: 6, UC: 5, R: 3, SR: 2, EP: 1, L: 1 }));
+  cards.forEach(function (c) {
+    ok(['spirit', 'elf', 'beastfolk'].indexOf(c.race) >= 0, c.id + ' 종족은 정령/엘프/수인');
+    if (['N', 'C', 'UC'].indexOf(c.rarity) >= 0) eq(c.named, false, c.id + ' N·C·UC 는 named:false');
+    else eq(c.named, true, c.id + ' R 이상은 named:true');
+    eq(c.art, 'cards/' + c.id + '.webp', c.id + ' 일러스트 경로');
+    ok(c.lore.length > 20 && c.quote.length > 4, c.id + ' 로어·대사');
+  });
+  var names = cards.map(function (c) { return c.name; });
+  ["정령술사 '실비아'", "숲의 춤꾼 '리나'", "뿌리 수호자 '토른'", "바람 정령왕 '제피르'",
+   "물의 정령희 '나이아'", "세계수의 파수꾼 '실바누스'", "태고의 정령 여왕 '아리엘라'"].forEach(function (n) {
+    ok(names.indexOf(n) >= 0, n + ' 카드 누락');
+  });
+  eq(cards.filter(function (c) { return c.rarity === 'L'; })[0].id, 'ariella');
+  eq(cards.filter(function (c) { return c.rarity === 'EP'; })[0].id, 'silvanus');
+});
+
+test('데이터: 심연의 마왕성 25종 — 마족 종족·시리즈 특성·해금 조건', function () {
+  checkSeriesBasics('demon_castle', '심연의 마왕성', 6, '심연의 정복자', '마왕성의 권능', 0.008, 5500, 'spirit_tree');
+  var dm = DATA.races.demon;
+  ok(dm, '마족 종족 누락');
+  eq(dm.name, '마족');
+  eq(dm.group, '초월·혼돈 존재');
+  eq(dm.trait.name, '기본 포인트 배율');
+  eq(dm.trait.perPoint, 0.05);
+  eq(dm.trait.unit, '%');
+  ok(dm.lore.length > 20, '마족 종족 로어');
+
+  var cards = seriesCards('demon_castle');
+  eq(cards.length, 25);
+  eq(JSON.stringify(rarityCounts(cards)), JSON.stringify({ N: 7, C: 6, UC: 5, R: 3, SR: 2, EP: 1, L: 1 }));
+  cards.forEach(function (c) {
+    ok(['demon', 'undead', 'monster'].indexOf(c.race) >= 0, c.id + ' 종족은 마족/언데드/몬스터');
+    if (['N', 'C', 'UC'].indexOf(c.rarity) >= 0) eq(c.named, false, c.id + ' N·C·UC 는 named:false');
+    else eq(c.named, true, c.id + ' R 이상은 named:true');
+  });
+  var names = cards.map(function (c) { return c.name; });
+  ["지옥불 검사 '카인'", "핏빛 마법사 '모르가나'", "흑철 성문지기 '고르곤'", "몽마 귀족 '릴리스'",
+   "뼈날개 장군 '벨리알'", "심연의 군주 '바알'", "초대 마왕 '말가니스'"].forEach(function (n) {
+    ok(names.indexOf(n) >= 0, n + ' 카드 누락');
+  });
+  eq(cards.filter(function (c) { return c.rarity === 'L'; })[0].id, 'malganis');
+});
+
+test('데이터: 천공의 성역 25종 — 천족 종족·시리즈 특성·해금 조건', function () {
+  checkSeriesBasics('celestial_sanctuary', '천공의 성역', 7, '천공의 대수호자', '성역의 축복', 0.010, 7000, 'demon_castle');
+  var ce = DATA.races.celestial;
+  ok(ce, '천족 종족 누락');
+  eq(ce.name, '천족');
+  eq(ce.group, '초월·신성 존재');
+  eq(ce.trait.name, '고등급 확률 보정');
+  eq(ce.trait.perPoint, 0.04);
+  eq(ce.trait.unit, '%');
+  ok(ce.lore.length > 20, '천족 종족 로어');
+
+  var cards = seriesCards('celestial_sanctuary');
+  eq(cards.length, 25);
+  eq(JSON.stringify(rarityCounts(cards)), JSON.stringify({ N: 7, C: 6, UC: 5, R: 3, SR: 2, EP: 1, L: 1 }));
+  cards.forEach(function (c) {
+    ok(['celestial', 'human', 'spirit'].indexOf(c.race) >= 0, c.id + ' 종족은 천족/인간/정령');
+  });
+  var names = cards.map(function (c) { return c.name; });
+  ["성기사단장 '가브리온'", "새벽의 성녀 '클레어'", "하늘창 수호자 '미카엘라'", "치유의 대천사 '세라피나'",
+   "천둥의 날개 '우리엘'", "심판의 천사 '라지엘'", "빛의 대천사장 '아우렐리온'"].forEach(function (n) {
+    ok(names.indexOf(n) >= 0, n + ' 카드 누락');
+  });
+  eq(cards.filter(function (c) { return c.rarity === 'L'; })[0].id, 'aurelion');
+});
+
+test('데이터: 뒤틀린 차원의 틈 15종 — 카드 조합 자동 해금·이계의 존재', function () {
+  var r = checkSeriesBasics('twisted_rift', '뒤틀린 차원의 틈', 8, '차원의 틈을 걷는 자', '차원의 균열파', 0.012, 0);
+  eq(!!r.future.unlock, false, '자동 해금 팩에는 수집률 조건이 없다');
+  eq(r.future.autoUnlock.type, 'cards');
+  eq(r.future.autoUnlock.cardIds.join(','), 'ludwig,six_legged_mutant_chimera,eileen');
+
+  var ow = DATA.races.otherworld;
+  ok(ow, '이계의 존재 종족 누락');
+  eq(ow.name, '이계의 존재');
+  eq(ow.group, '초월·혼돈 존재');
+  eq(ow.trait.name, '차원의 대박 보너스');
+  eq(ow.trait.perPoint, 0.05);
+  ok(ow.lore.length > 20, '이계의 존재 로어');
+
+  var cards = seriesCards('twisted_rift');
+  eq(cards.length, 15);
+  eq(JSON.stringify(rarityCounts(cards)), JSON.stringify({ N: 3, C: 3, UC: 3, R: 2, SR: 2, EP: 1, L: 1 }));
+  cards.forEach(function (c) {
+    ok(['otherworld', 'construct', 'demon'].indexOf(c.race) >= 0, c.id + ' 종족은 이계/피조물/마족');
+    if (['N', 'C', 'UC'].indexOf(c.rarity) >= 0) eq(c.named, false, c.id + ' N·C·UC 는 named:false');
+    else eq(c.named, true, c.id + ' R 이상은 named:true');
+  });
+  var names = cards.map(function (c) { return c.name; });
+  ["차원 사냥꾼 '제라스'", "공허의 추적자 '카직'", "공허의 서기관 '보르그'", "거울면의 환술사 '니알라'",
+   "균열의 감시자 '아자토스'", "심연 너머의 주시자 '크툴라'"].forEach(function (n) {
+    ok(names.indexOf(n) >= 0, n + ' 카드 누락');
+  });
+});
+
+test('데이터: 신들의 황금 신전 15종 — 마스터 자동 해금·신화 M 첫 등장·신 종족', function () {
+  var r = checkSeriesBasics('golden_pantheon', '신들의 황금 신전', 9, '만신전의 대제사장', '황금 신전의 영광', 0.015, 0);
+  eq(!!r.future.unlock, false, '자동 해금 팩에는 수집률 조건이 없다');
+  eq(r.future.autoUnlock.type, 'masters');
+  eq(r.future.autoUnlock.count, 3);
+
+  var gd = DATA.races.god;
+  ok(gd, '신 종족 누락');
+  eq(gd.name, '신');
+  eq(gd.group, '초월·신성 존재');
+  eq(gd.trait.name, '신의 가호');
+  eq(gd.trait.perPoint, 0.03);
+  eq(gd.trait.unit, '%');
+  ok(gd.lore.length > 20, '신 종족 로어');
+
+  var cards = seriesCards('golden_pantheon');
+  eq(cards.length, 15);
+  eq(JSON.stringify(rarityCounts(cards)), JSON.stringify({ N: 3, C: 3, UC: 3, R: 2, SR: 1, EP: 1, L: 1, M: 1 }));
+  var m = cards.filter(function (c) { return c.rarity === 'M'; })[0];
+  ok(m, '신화(M) 카드가 있어야 함');
+  eq(m.id, 'archaon');
+  eq(m.race, 'god');
+  eq(m.named, true);
+  ok(m.name.indexOf("'아르카온'") >= 0);
+  // 데이터 전체에서 M 카드는 황금 신전 1장뿐이다.
+  eq(DATA.cards.filter(function (c) { return c.rarity === 'M'; }).length, 1, 'M 카드는 신화 시리즈에만 있다');
+  cards.forEach(function (c) {
+    ok(['god', 'celestial', 'spirit'].indexOf(c.race) >= 0, c.id + ' 종족은 신/천족/정령');
+  });
+});
+
+test('데이터: 신규 종족 5종은 모두 단일 특성·로어·그룹을 가진다', function () {
+  ['spirit', 'demon', 'celestial', 'otherworld', 'god'].forEach(function (id) {
+    var r = DATA.races[id];
+    ok(r, id + ' 종족 누락');
+    ok(['영적·인공 존재', '초월·혼돈 존재', '초월·신성 존재'].indexOf(r.group) >= 0, id + ' 그룹');
+    ok(typeof r.trait.perPoint === 'number' && r.trait.perPoint > 0, id + ' 특성 수치');
+    ok(r.trait.text.length > 5 && r.lore.length > 20, id + ' 특성 문장·로어');
+    eq(r.master, undefined, '종족 마스터는 시리즈에만 있다');
+  });
+});
+
 test('데이터: 네임드 카드는 R 이상, N·C·UC 인물 카드는 고유 이름 없는 직함 카드', function () {
   var naming = DATA.config.naming;
   ok(naming && naming.namedMinRarity === 'R', 'config.json 에 명명 규칙이 있어야 함');
@@ -331,7 +518,7 @@ test('데이터: 카드마다 종족 로어·한 줄 대사·일러스트가 있
     ok(fs.existsSync(p), c.id + ' 일러스트 파일 없음: ' + c.art);
     total += fs.statSync(p).size;
   });
-  ok(total < 5000 * 1024, '카드 일러스트 총 용량이 5.0MB 미만이어야 함: ' + total);
+  ok(total < 12000 * 1024, '카드 일러스트 총 용량이 12.0MB 미만이어야 함: ' + total);
 });
 
 test('데이터: data.js 가 JSON 원본과 같다 (재생성 필요 없음)', function () {
@@ -1014,6 +1201,153 @@ test('해금: 공동묘지 50%(13종)를 모으면 미친박사의 연구실을 
   g.state.mileage = 3600;
   eq(g.engine.futureStatus(g.state, fdata).conditionMet, false);
   eq(g.engine.unlockSeries(g.state, 'mad_lab').reason, 'condition');
+});
+
+test('자동 해금: 지정 카드 3장을 모으면 뒤틀린 차원의 틈이 마일리지 없이 열린다', function () {
+  var f = fresh({ seed: 41 });
+  f.state.mileage = 12345;
+  var before = f.engine.lockedSeriesList(f.state).filter(function (l) { return l.id === 'twisted_rift'; })[0];
+  eq(before.auto, true, '자동 해금 팩');
+  eq(before.unlocked, false);
+  eq(before.autoUnlock.cur, 0);
+  eq(before.autoUnlock.total, 3);
+  ok(before.autoUnlock.label.indexOf('0/3') >= 0, '달성도 표기');
+  eq(before.unlockable, false, '마일리지 구매 대상이 아니다');
+
+  own(f.engine, f.state, 'ludwig');
+  own(f.engine, f.state, 'six_legged_mutant_chimera');
+  var mid = f.engine.lockedSeriesList(f.state).filter(function (l) { return l.id === 'twisted_rift'; })[0];
+  eq(mid.autoUnlock.cur, 2);
+  eq(mid.autoUnlock.met, false);
+  eq(f.engine.checkAutoUnlock(f.state).length, 0, '2장으로는 아직 열리지 않는다');
+
+  own(f.engine, f.state, 'eileen');
+  var done = f.engine.lockedSeriesList(f.state).filter(function (l) { return l.id === 'twisted_rift'; })[0];
+  eq(done.autoUnlock.met, true);
+  eq(done.autoUnlock.missing.length, 0);
+
+  // 팩 개봉 흐름에서도 같은 조건이 확인되어 즉시 열린다(마일리지 차감 없음).
+  f.state.points = 1e9;
+  var beforeMileage = f.state.mileage;
+  var r = f.engine.openPack(f.state, 'tavern_of_beginnings', {});
+  eq(r.ok, true);
+  ok(r.newlyUnlockedSeries.some(function (s) { return s.seriesId === 'twisted_rift'; }), '개봉 결과로 알린다');
+  ok(f.state.unlockedSeries.indexOf('twisted_rift') >= 0, '해금됨');
+  var dupMileage = r.cards.reduce(function (acc, c) { return acc + (c.duplicateMileage || 0); }, 0);
+  var achMileage = (r.achievements || []).reduce(function (acc, a) {
+    return acc + ((a.reward && a.reward.mileage) || 0);
+  }, 0);
+  eq(f.state.mileage, beforeMileage + dupMileage + achMileage, '해금에는 마일리지를 쓰지 않는다');
+  eq(f.engine.openPack(f.state, 'twisted_rift', {}).ok, true, '열린 팩을 바로 열 수 있다');
+});
+
+test('자동 해금: 마스터 3개를 완성하면 신들의 황금 신전이 열린다', function () {
+  var f = fresh({ seed: 42 });
+  var g = f.engine.lockedSeriesList(f.state).filter(function (l) { return l.id === 'golden_pantheon'; })[0];
+  eq(g.auto, true);
+  eq(g.cost, 0);
+  eq(g.autoUnlock.type, 'masters');
+  eq(g.autoUnlock.total, 3);
+  ok(g.autoUnlock.label.indexOf('0/3') >= 0);
+
+  ['mountain_village', 'dark_forest'].forEach(function (sid) {
+    seriesCards(sid).forEach(function (c) { f.state.collection[c.id] = { count: 1, star: 1 }; });
+  });
+  eq(f.engine.checkMaster(f.state).length, 2);
+  eq(f.engine.checkAutoUnlock(f.state).length, 0, '마스터 2개로는 아직');
+
+  seriesCards('spooky_graveyard').forEach(function (c) { f.state.collection[c.id] = { count: 1, star: 1 }; });
+  eq(f.engine.checkMaster(f.state).length, 1);
+  var opened = f.engine.checkAutoUnlock(f.state);
+  eq(opened.length, 1);
+  eq(opened[0].seriesId, 'golden_pantheon');
+  eq(opened[0].auto, true);
+  ok(f.state.unlockedSeries.indexOf('golden_pantheon') >= 0);
+
+  // 오프라인 정산 시점(저장본 로드)에도 자동 해금이 확인된다.
+  var h = fresh({ seed: 43 });
+  ['mountain_village', 'dark_forest', 'spooky_graveyard'].forEach(function (sid) {
+    seriesCards(sid).forEach(function (c) { h.state.collection[c.id] = { count: 1, star: 1 }; });
+  });
+  h.engine.checkMaster(h.state);
+  eq(h.engine.checkAutoUnlock(h.state).length, 1, '로드 전에 이미 열린다');
+  var st = h.engine.load(h.engine.save(h.state), NOW);
+  eq(h.engine.checkAutoUnlock(st).length, 0, '이미 열린 팩을 다시 열지 않는다');
+  ok(st.unlockedSeries.indexOf('golden_pantheon') >= 0, '로드된 상태에서도 열려 있다');
+});
+
+test('자동 해금: 마일리지로는 팔지 않고, 조건을 채우기 전에는 열리지 않는다', function () {
+  var f = fresh({ seed: 44 });
+  f.state.mileage = 1e9;
+  var r = f.engine.unlockSeries(f.state, 'twisted_rift');
+  eq(r.ok, false);
+  eq(r.reason, 'auto');
+  eq(f.state.mileage, 1e9, '마일리지가 그대로다');
+  eq(f.state.unlockedSeries.indexOf('twisted_rift'), -1);
+});
+
+test('신화(M): 황금 신전 팩에서만 신화가 나오고 M 이 없는 팩은 재정규화된다', function () {
+  var f = fresh({ seed: 45 });
+  var got = {};
+  for (var i = 0; i < 40000; i++) {
+    var r = f.engine.rollRarity(f.state, { seriesId: 'golden_pantheon' });
+    got[r] = (got[r] || 0) + 1;
+  }
+  ok(got.M > 0, '신화 카드가 나온다: ' + got.M);
+  ok(got.L > 0, '레전드도 나온다');
+  var mv = {};
+  for (var j = 0; j < 8000; j++) {
+    var q = f.engine.rollRarity(f.state, { seriesId: 'mountain_village' });
+    mv[q] = (mv[q] || 0) + 1;
+  }
+  eq(!!mv.M, false, 'M 이 없는 팩에서는 신화가 나오지 않는다');
+  var mw = f.engine.rarityWeightsFor(f.state, 'mountain_village');
+  eq(mw[7], 0, 'M 가중치를 0으로 만든다');
+  near(mw.reduce(function (a, b) { return a + b; }, 0), 100 - 0.05, 1e-9, 'M 이 빠진 만큼만 남는다');
+});
+
+test('종족 특성: 정령 마일리지 환급 — 마일리지를 쓰면 일부가 돌아온다', function () {
+  var f = fresh();
+  var plain = fresh();
+  eq(f.engine.mileageRefundRate(f.state), 0, '카드가 없으면 환급이 없다');
+  own(f.engine, f.state, 'ariella');
+  near(f.engine.mileageRefundRate(f.state), 0.32, 1e-12, 'L 320 × 0.10% = 32%');
+
+  f.state.mileage = 1e6;
+  var cost = f.engine.starCost(f.state, 'ariella');
+  var r = f.engine.upgradeStar(f.state, 'ariella');
+  eq(r.ok, true);
+  eq(r.refund, Math.floor(cost * 0.32));
+  eq(f.state.mileage, 1e6 - cost + Math.floor(cost * 0.32));
+
+  // 상점 매물도 같은 환급을 받는다.
+  plain.engine.ensureMarket(plain.state, NOW);
+  plain.state.mileage = 1e6;
+  var item = plain.state.market.slots[0];
+  plain.engine.buyMarketItem(plain.state, 0);
+  eq(plain.state.mileage, 1e6 - item.price, '정령 카드가 없으면 그대로 낸다');
+});
+
+test('종족 특성: 신의 가호 — 포인트 적립과 오프라인 효율이 함께 오른다', function () {
+  var f = fresh();
+  var base = f.engine.pointsPerSecond(f.state);
+  var baseEff = f.engine.offlinePreview(f.state, NOW + 3600 * 1000).efficiency;
+  own(f.engine, f.state, 'archaon');
+  var god = f.engine.raceValue(f.state, 'god');
+  near(god, 640 * 0.03, 1e-12);
+  var traitBonus = f.engine.seriesTraitValue(f.state, 'golden_pantheon');
+  near(f.engine.pointsPerSecond(f.state), (base + traitBonus) * (1 + god / 100), 1e-9, '적립 전체에 곱해진다');
+  near(f.engine.offlinePreview(f.state, NOW + 3600 * 1000).efficiency, baseEff + god / 200, 1e-12, '오프라인 효율도 오른다');
+});
+
+test('종족 특성: 이계의 존재 — 약탈자 카드가 없어도 차원의 대박이 터진다', function () {
+  var plain = E.createEngine(DATA, { rnd: function () { return 0; }, now: function () { return NOW; } });
+  var a = plain.defaultState(NOW);
+  eq(plain.tick(a, NOW + 1000).jackpot, null, '대박 조건이 없으면 터지지 않는다');
+  own(plain, a, 'cthula');
+  var r = plain.tick(a, NOW + 2000);
+  ok(r.jackpot, '이계 카드만으로도 대박이 터진다');
+  ok(r.jackpot.multiplier > 1, '보너스 배율');
 });
 
 test('시리즈 특성: 연구실의 과부하가 기본 방치 적립량을 올린다', function () {
