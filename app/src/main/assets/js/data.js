@@ -384,6 +384,18 @@
         "unit": "%"
       },
       "lore": "언데드는 죽음의 문턱에서 한 발을 돌려놓은 자들이다. 숨은 없지만 기억은 남아, 밤이면 무덤가를 걷는다. 낮에는 흙이 되고, 밤에는 이름이 된다."
+    },
+    "construct": {
+      "id": "construct",
+      "name": "피조물",
+      "group": "영적·인공 존재",
+      "trait": {
+        "name": "마일리지 상점 할인",
+        "text": "마일리지 상점 카드 가격이 할인된다",
+        "perPoint": 0.2,
+        "unit": "%"
+      },
+      "lore": "피조물은 연금과 태엽, 마법공학으로 만들어진 인조 존재다. 심장 대신 태엽이 돌고, 피 대신 약물이 흐른다. 누군가의 손에서 태어났기에 자기 이름을 기억하고, 그 이름 때문에 스스로를 고친다."
     }
   },
   "series": [
@@ -455,6 +467,26 @@
       "trait": {
         "id": "graveyard_silence",
         "name": "공동묘지의 정적",
+        "text": "기본 방치 포인트 적립량이 늘어난다",
+        "perPoint": 0.005,
+        "unit": "pt/s"
+      }
+    },
+    {
+      "id": "mad_lab",
+      "name": "시끌벅적 미친박사의 연구실",
+      "tier": 4,
+      "open": false,
+      "startPack": false,
+      "description": "보글거리는 플라스크와 번쩍이는 코일, 돌아가는 톱니바퀴 소리가 끊이지 않는 괴짜 박사의 지하 연구실. 계단을 내려갈 때마다 발밑에서 무언가 터지는 소리가 들린다.",
+      "master": {
+        "title": "광기의 수석 연구원",
+        "raceMultiplier": 2.0,
+        "encyclopediaPct": 0.1
+      },
+      "trait": {
+        "id": "lab_overload",
+        "name": "연구실의 과부하",
         "text": "기본 방치 포인트 적립량이 늘어난다",
         "perPoint": 0.005,
         "unit": "pt/s"
@@ -604,6 +636,17 @@
         "rate": 0.5
       },
       "hint": "어두운 숲 너머 차가운 안개가 피어오른다. 어두운 깊은 숲을 절반 넘게 모으면 공동묘지로 가는 봉인이 풀린다."
+    },
+    {
+      "id": "mad_lab",
+      "name": "시끌벅적 미친박사의 연구실",
+      "tier": 4,
+      "costMileage": 3600,
+      "unlock": {
+        "series": "spooky_graveyard",
+        "rate": 0.5
+      },
+      "hint": "공동묘지 너머 지하에서 톱니바퀴와 폭발음이 들린다. 으스스한 공동묘지를 절반 넘게 모으면 연구실 문이 열린다."
     }
   ],
   "cards": [
@@ -1590,6 +1633,306 @@
       "art": "cards/eleonora.webp",
       "lore": "묘지 한가운데 가장 오래된 무덤에서 잠들어 있다. 그녀가 눈을 감을 때마다 묘지의 불꽃이 하나씩 꺼지고, 눈을 뜨면 다시 켜진다. 이곳의 모든 영혼은 그녀의 자식이다.",
       "quote": "잘 자렴. 내일 밤에도 여기 있을 테니, 무서우면 나를 불러.",
+      "named": true
+    },
+    {
+      "id": "bottle_washer_assistant",
+      "seriesId": "mad_lab",
+      "race": "human",
+      "rarity": "N",
+      "name": "약병 씻는 연구 조수",
+      "title": "밤새 그을린 플라스크를 닦는 견습생",
+      "art": "cards/bottle_washer_assistant.webp",
+      "lore": "연구실에서 가장 낮은 자리지만 손은 가장 바쁘다. 그을음이 밴 플라스크를 솔로 문지르다 보면 어느새 새벽이다. 선생님은 고맙다는 말을 한 번도 하지 않지만, 다음 날 쓸 플라스크는 늘 이 조수가 닦아 둔 것이다.",
+      "quote": "이 병, 어제 폭발한 그 병이에요. 닦아도 냄새가 안 빠져서… 그냥 쓰라고 하시더라고요.",
+      "named": false
+    },
+    {
+      "id": "welding_goggle_apprentice",
+      "seriesId": "mad_lab",
+      "race": "dwarf",
+      "rarity": "N",
+      "name": "용접 고글 견습공",
+      "title": "수염 그을릴 틈 없이 불꽃을 튀기는 기술자",
+      "art": "cards/welding_goggle_apprentice.webp",
+      "lore": "수염이 타는 것도 모르고 쇠를 붙인다. 구멍 난 증기관을 기워 달라는 부탁이 오면 대답 대신 용접봉을 든다. 연구실 수도의 절반은 이 견습공의 손끝에서 튄 불꽃으로 이어져 있다.",
+      "quote": "수염은 또 탔네. 괜찮아, 수염은 다시 자라니까. 이 관은 안 자라잖아.",
+      "named": false
+    },
+    {
+      "id": "test_tube_slime",
+      "seriesId": "mad_lab",
+      "race": "monster",
+      "rarity": "N",
+      "name": "시험관 슬라임",
+      "title": "유리병 안에서 뽀글거리며 눈을 깜빡이는 것",
+      "art": "cards/test_tube_slime.webp",
+      "lore": "실수로 흘린 시약이 굳어 태어났다. 유리병 밖으로 나오면 마르기 때문에 스스로 병뚜껑을 닫고 산다. 지나가는 사람이 병을 톡톡 치면 기분이 좋은지 몸을 부풀린다.",
+      "quote": "뽀글. (번역: 나 여기 있어. 조금만 더 흔들어 줄래?)",
+      "named": false
+    },
+    {
+      "id": "clockwork_gear_mouse",
+      "seriesId": "mad_lab",
+      "race": "construct",
+      "rarity": "N",
+      "name": "태엽 톱니 쥐",
+      "title": "나사만 조이면 연구실을 질주하는 기계 쥐",
+      "art": "cards/clockwork_gear_mouse.webp",
+      "lore": "고장 난 회중시계의 톱니로 만든 작은 쥐다. 태엽을 감아 주면 책상 밑을 달리고, 멈추면 책상 다리에 이마를 부딪힌다. 그 소리는 연구실 사람들에게 시계 소리보다 익숙하다.",
+      "quote": "째각째각. (번역: 태엽 감아 줘. 아직 백 바퀴는 더 뛸 수 있어.)",
+      "named": false
+    },
+    {
+      "id": "cracked_flask_imp",
+      "seriesId": "mad_lab",
+      "race": "monster",
+      "rarity": "N",
+      "name": "금 간 플라스크 임프",
+      "title": "끓는 약초 냄비 뚜껑을 들썩이는 작은 녀석",
+      "art": "cards/cracked_flask_imp.webp",
+      "lore": "금이 간 플라스크에 깃들어 산다. 약초 냄비가 끓기 시작하면 뚜껑을 들썩여 증기를 내보내고, 그 증기를 마시고 웃는다. 금 간 유리야말로 제일 편한 집이라고 말한다.",
+      "quote": "이 금, 내 방문이야. 깨진 데가 있어야 숨을 쉴 수 있거든.",
+      "named": false
+    },
+    {
+      "id": "creaking_steel_claw",
+      "seriesId": "mad_lab",
+      "race": "construct",
+      "rarity": "N",
+      "name": "삐걱이는 강철 집게팔",
+      "title": "주인 대신 시험관을 집다 가끔 떨어뜨리는 기계 팔",
+      "art": "cards/creaking_steel_claw.webp",
+      "lore": "천장에 매달려 시험관을 나른다. 관절마다 기름이 말라 삐걱이지만, 주인이 손짓을 하면 가장 먼저 움직인다. 가끔 시험관을 떨어뜨리고, 그때마다 관절을 움츠려 미안한 시늉을 한다.",
+      "quote": "삐걱. (번역: 미안, 이번엔 안 떨어뜨릴게. …아마도.)",
+      "named": false
+    },
+    {
+      "id": "soot_stoker_dwarf",
+      "seriesId": "mad_lab",
+      "race": "dwarf",
+      "rarity": "N",
+      "name": "그을음 묻은 화로지기",
+      "title": "연금 화덕의 불씨를 지키는 드워프",
+      "art": "cards/soot_stoker_dwarf.webp",
+      "lore": "연구실의 화덕은 한 번 꺼지면 다시 살리는 데 사흘이 걸린다. 그래서 그는 밤에도 자리를 뜨지 않는다. 얼굴의 그을음은 씻지 않는다. 씻어 봐야 다시 묻기 때문이다.",
+      "quote": "불씨가 살아 있으면 실험은 안 죽어. 내 일은 그거 하나야.",
+      "named": false
+    },
+    {
+      "id": "blast_apron_apothecary",
+      "seriesId": "mad_lab",
+      "race": "human",
+      "rarity": "C",
+      "name": "방호 앞치마 조제사",
+      "title": "폭발에 대비해 가죽 앞치마를 두른 조제사",
+      "art": "cards/blast_apron_apothecary.webp",
+      "lore": "이 연구실에서 폭발은 일상이라 두꺼운 가죽 앞치마를 벗지 않는다. 앞치마에는 크고 작은 그을음이 겹겹이 남아 있다. 그는 그것이 자신이 살아남은 횟수라고 말한다.",
+      "quote": "앞치마에 구멍이 세 개야. 그날 세 번 살아남았지. 오늘도 하나 늘 것 같은데.",
+      "named": false
+    },
+    {
+      "id": "steam_pipe_fixer",
+      "seriesId": "mad_lab",
+      "race": "dwarf",
+      "rarity": "C",
+      "name": "증기 배관 수리공",
+      "title": "터지는 압력 밸브를 렌치로 두드리는 정비공",
+      "art": "cards/steam_pipe_fixer.webp",
+      "lore": "압력계 바늘이 위험선을 넘으면 다들 문부터 연다. 그는 렌치를 들고 배관실로 들어간다. 밸브를 두드려 압력을 내리는 손놀림은 오십 년째 같은 리듬이다.",
+      "quote": "시끄러운 건 좋아. 조용해지면 터진다는 뜻이거든.",
+      "named": false
+    },
+    {
+      "id": "electrified_jar_bat",
+      "seriesId": "mad_lab",
+      "race": "monster",
+      "rarity": "C",
+      "name": "감전된 유리병 박쥐",
+      "title": "번개 코일 주변을 맴돌며 털이 곤두선 박쥐",
+      "art": "cards/electrified_jar_bat.webp",
+      "lore": "번개 코일에서 흘러나온 전기를 먹고 산다. 털은 늘 곤두서 있고 눈은 파랗게 빛난다. 코일에 손대려는 사람 앞에 먼저 날아가 삐걱거리며 경고한다.",
+      "quote": "찌릿. (번역: 거기 만지면 나처럼 돼. …그래도 만질 거면 나 좀 태워 줘.)",
+      "named": false
+    },
+    {
+      "id": "bubbling_potion_golem",
+      "seriesId": "mad_lab",
+      "race": "construct",
+      "rarity": "C",
+      "name": "보글거리는 약물 골렘",
+      "title": "투명한 유리 몸통 속에 초록 약물이 출렁이는 인형",
+      "art": "cards/bubbling_potion_golem.webp",
+      "lore": "유리 몸통 안에 초록 약물을 채워 움직인다. 걸을 때마다 약물이 출렁이고 기분이 좋으면 기포가 올라온다. 배합을 잘못해 색이 변한 날은 종일 기분이 가라앉는다.",
+      "quote": "오늘은 초록이야. 보라가 되면 말 걸지 마. 그날은 내가 나도 모르니까.",
+      "named": false
+    },
+    {
+      "id": "copper_observer_drone",
+      "seriesId": "mad_lab",
+      "race": "construct",
+      "rarity": "C",
+      "name": "구리 관측 드론",
+      "title": "렌즈 눈을 반짝이며 메모를 받아 적는 비행 기계",
+      "art": "cards/copper_observer_drone.webp",
+      "lore": "실험 기록을 받아 적는 구리 드론이다. 사람이 말하는 속도보다 빨리 적고, 틀린 말도 그대로 적는다. 나중에 그 기록이 논문이 되는 일이 많아서 연구원들은 이 앞에서 말을 고른다.",
+      "quote": "기록했습니다. '다시는 안 마시겠다', 두 번째 기록입니다.",
+      "named": false
+    },
+    {
+      "id": "poison_mist_toad",
+      "seriesId": "mad_lab",
+      "race": "monster",
+      "rarity": "C",
+      "name": "독안개 두꺼비",
+      "title": "보라색 연기를 뿜으며 실험대 밑에 숨는 두꺼비",
+      "art": "cards/poison_mist_toad.webp",
+      "lore": "실험대 밑이 제 집이다. 겁이 나면 보라색 연기를 뿜는데, 그 연기는 잠깐 사람을 어지럽게 할 뿐 죽이지는 않는다. 다들 연기를 피하면서도 두꺼비를 내쫓지는 않는다.",
+      "quote": "푸우. (번역: 안 나갈 거야. 여기가 제일 따뜻하니까.)",
+      "named": false
+    },
+    {
+      "id": "chief_reagent_blender",
+      "seriesId": "mad_lab",
+      "race": "human",
+      "rarity": "UC",
+      "name": "수석 시약 배합사",
+      "title": "눈대중으로 극약과 영약을 섞어 버리는 숙련자",
+      "art": "cards/chief_reagent_blender.webp",
+      "lore": "계량기를 쓰지 않는다. 눈대중과 냄새만으로 극약과 영약을 가른다. 그가 섞은 약은 반은 약이 되고 반은 재앙이 되는데, 어느 쪽이든 기록은 정확하다. 그래서 아무도 그를 내보내지 못한다.",
+      "quote": "저울은 거짓말을 안 해. 대신 아무것도 안 알려 주지. 손이 더 정확해.",
+      "named": false
+    },
+    {
+      "id": "high_voltage_coil_master",
+      "seriesId": "mad_lab",
+      "race": "dwarf",
+      "rarity": "UC",
+      "name": "고압 코일 기술장",
+      "title": "구리 코일과 피뢰침을 엮어 번개를 가두는 장인",
+      "art": "cards/high_voltage_coil_master.webp",
+      "lore": "구리선을 감는 손이 빠르고 정확하다. 폭풍이 오는 밤이면 지붕의 피뢰침에 모인 번개를 코일로 끌어내 유리병에 가둔다. 그의 작업실은 늘 오존 냄새가 진동한다.",
+      "quote": "번개는 잡는 게 아니야. 유도하는 거지. 손이 떨리면 나한테 오지 마.",
+      "named": false
+    },
+    {
+      "id": "steam_gauntlet_gate_golem",
+      "seriesId": "mad_lab",
+      "race": "construct",
+      "rarity": "UC",
+      "name": "증기 장갑 경비 골렘",
+      "title": "무단 침입자를 증기로 내뿜어 쫓아내는 문지기",
+      "art": "cards/steam_gauntlet_gate_golem.webp",
+      "lore": "연구실 문을 지키는 골렘이다. 허가증이 없는 자가 다가오면 손바닥의 노즐에서 뜨거운 증기를 내뿜는다. 다치게 하지는 않지만 옷은 반드시 젖는다. 그게 그의 방식이다.",
+      "quote": "허가증. 없으면 젖어서 돌아가. 두 번째는 더 뜨거워.",
+      "named": false
+    },
+    {
+      "id": "six_legged_mutant_chimera",
+      "seriesId": "mad_lab",
+      "race": "construct",
+      "rarity": "UC",
+      "name": "변이된 다리 여섯 키메라",
+      "title": "실수로 두 약물이 섞여 태어난 기괴한 애완 피조물",
+      "art": "cards/six_legged_mutant_chimera.webp",
+      "lore": "두 약물이 실수로 섞인 항아리에서 태어났다. 다리가 여섯이라 걸음이 이상하지만 계단은 누구보다 잘 오른다. 연구실 사람들은 이 아이의 여섯 발자국 소리만 듣고도 누가 오는지 안다.",
+      "quote": "타닥타닥타닥. (번역: 여섯 발이라 나야. 문 좀 열어 줘.)",
+      "named": false
+    },
+    {
+      "id": "winged_messenger_automaton",
+      "seriesId": "mad_lab",
+      "race": "construct",
+      "rarity": "UC",
+      "name": "날개 달린 메신저 오토마톤",
+      "title": "황동 날개로 설계도를 실어 나르는 태엽 인형",
+      "art": "cards/winged_messenger_automaton.webp",
+      "lore": "황동 날개를 펄럭여 연구실과 공방 사이를 오간다. 설계도를 등에 지고 날아가는데 비에 젖으면 잉크가 번져 도면이 엉킨다. 그래서 비가 오면 처마 밑에서 기다린다.",
+      "quote": "설계도 도착. 비 오는 날엔 못 가. 네 도면이 젖으면 내 잘못이 되니까.",
+      "named": false
+    },
+    {
+      "id": "bron",
+      "seriesId": "mad_lab",
+      "race": "dwarf",
+      "rarity": "R",
+      "name": "불꽃 수염의 설계자 '브론'",
+      "title": "폭발로 수염 반쪽이 날아가도 웃으며 도면을 그리는 기계공",
+      "art": "cards/bron.webp",
+      "lore": "연구실의 발명품은 대부분 그의 도면에서 시작된다. 폭발로 수염 반쪽이 날아간 날에도 그는 도면을 접지 않았다. 남은 수염에 불꽃이 붙어 있는 걸 알아챈 것은 조수가 커피를 가져온 뒤였다.",
+      "quote": "수염은 반쪽 남았지만 도면은 완벽해. 이게 중요하지.",
+      "named": true
+    },
+    {
+      "id": "clara_lab",
+      "seriesId": "mad_lab",
+      "race": "human",
+      "rarity": "R",
+      "name": "무모한 시약 실험가 '클라라'",
+      "title": "일단 마셔 보고 효능을 적는 겁 없는 연구원",
+      "art": "cards/clara_lab.webp",
+      "lore": "새 시약이 완성되면 가장 먼저 잔에 따른다. 조교들이 말리면 쥐는 이미 마셨다고 답한다. 그녀의 실험 일지는 앞부분이 잉크로 얼룩져 있는데, 손이 떨린 탓이라고 적혀 있다.",
+      "quote": "독이면 어때. 독이라는 것도 결국 정보잖아.",
+      "named": true
+    },
+    {
+      "id": "voltric",
+      "seriesId": "mad_lab",
+      "race": "construct",
+      "rarity": "R",
+      "name": "지하 감옥의 강철 파수꾼 '볼트릭'",
+      "title": "한 번 잠근 실험실 금고는 절대 안 여는 중장갑 로봇",
+      "art": "cards/voltric.webp",
+      "lore": "지하 실험실의 금고 앞에서 사백 년을 지켰다. 주인이 바뀌어도 잠금 장치는 열지 않았고, 새 주인이 열쇠를 내밀어도 확인 절차를 마칠 때까지 문을 열지 않는다. 그 절차는 아직 끝나지 않았다.",
+      "quote": "열쇠 확인 중. 예상 소요 시간, 사백 년. 기다리시겠습니까.",
+      "named": true
+    },
+    {
+      "id": "theodore",
+      "seriesId": "mad_lab",
+      "race": "human",
+      "rarity": "SR",
+      "name": "번개 항아리의 마법공학자 '테오도르'",
+      "title": "유리 구체에 번개를 가둬 동력으로 삼는 수석 조교",
+      "art": "cards/theodore.webp",
+      "lore": "유리 구체 안에서 번개가 끊임없이 부딪친다. 그는 그 번개로 연구실 전체의 등불을 밝힌다. 번개가 잦아들면 구체에 손바닥을 대고 다시 불러 모으는데, 그때 그의 눈에도 같은 빛이 맺힌다.",
+      "quote": "이 안에 뇌우 하나가 들어 있어. 꺼뜨리면 연구실이 어두워지는 게 아니라 내가 어두워져.",
+      "named": true
+    },
+    {
+      "id": "mirka",
+      "seriesId": "mad_lab",
+      "race": "construct",
+      "rarity": "SR",
+      "name": "태엽 심장의 인형사 '미르카'",
+      "title": "스스로 사고하고 다른 기계를 수리하는 초기형 지성체",
+      "art": "cards/mirka.webp",
+      "lore": "황동 관절과 태엽 심장을 가진 인형이다. 처음에는 수리 도구였는데, 어느 날 스스로 다른 기계의 나사를 조이기 시작했다. 지금은 연구실에서 유일하게 자기 고장을 스스로 고칠 수 있는 존재다.",
+      "quote": "나를 고치는 건 내가 제일 잘해. 그런데 이 마음은 아직 어느 톱니인지 모르겠어.",
+      "named": true
+    },
+    {
+      "id": "grimbol",
+      "seriesId": "mad_lab",
+      "race": "dwarf",
+      "rarity": "EP",
+      "name": "황동 대장장이 '그림볼'",
+      "title": "연구실의 모든 기괴한 발명품을 실제 철물로 깎아낸 거장",
+      "art": "cards/grimbol.webp",
+      "lore": "도면 위의 기괴한 기계를 실제 쇠로 깎아내는 장인이다. 여섯 다리, 태엽 심장, 황동 날개 모두 그의 망치 아래에서 태어났다. 그는 만든 것들의 이름을 전부 외우고 있고, 이름을 잊은 기계는 고치지 않는다.",
+      "quote": "이름이 있어야 고칠 수 있어. 이름 없는 쇠는 그냥 고철이야.",
+      "named": true
+    },
+    {
+      "id": "ludwig",
+      "seriesId": "mad_lab",
+      "race": "human",
+      "rarity": "L",
+      "name": "폭주하는 천재 박사 '루드비히'",
+      "title": "백발이 사방으로 뻗친 채 오늘도 연구실 천장을 날려 먹는 괴짜 박사",
+      "art": "cards/ludwig.webp",
+      "lore": "지하 연구실의 주인이다. 백발은 폭발 때마다 사방으로 뻗쳤고, 그 뒤로 미용실에 갈 시간을 아끼느라 그대로 두었다. 천장을 날려 먹은 날에도 그는 기록을 먼저 적는다. 그다음이 웃음이고, 마지막이 사과다.",
+      "quote": "천장은 하나 더 있네. 이 실험은 아직 안 끝났어.",
       "named": true
     }
   ]

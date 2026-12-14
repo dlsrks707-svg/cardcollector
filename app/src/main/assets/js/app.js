@@ -10,7 +10,7 @@
   if (!DATA) return;
   var E = window.TavernEngine.createEngine(DATA);
   var SAVE_KEY = DATA.config.saveKey || 'tavern.save.v1';
-  var APP_VERSION = '1.0.5';
+  var APP_VERSION = '1.0.6';
 
   var $ = function (sel) { return document.querySelector(sel); };
   var modalRoot = $('#modalRoot');
@@ -347,10 +347,10 @@
       '<button class="btn small' + (info.totalLeft > 0 && (info.freeLeft > 0 || state.mileage >= info.paidCost) ? ' gold' : '') + '" ' +
       'data-action="market-refresh"' + (info.totalLeft <= 0 || (info.freeLeft === 0 && state.mileage < info.paidCost) ? ' disabled' : '') + '>새로고침</button></div>';
 
-    // 카드가 준비된 팩과 조건을 채운 팩을 먼저 보여 준다(자리 3칸).
+    // 카드가 준비된 팩과 조건을 채운 팩을 먼저 보여 준다(자리 3칸). 해금이 끝난 팩은 맨 뒤로 보낸다.
     var lockedAll = E.lockedSeriesList(state).slice();
     lockedAll.sort(function (a, b) {
-      function rank(l) { return l.unlocked ? 0 : (!l.conditionMet ? 3 : (!l.hasCards ? 2 : 1)); }
+      function rank(l) { return l.unlocked ? 3 : (!l.hasCards ? 2 : (!l.conditionMet ? 1 : 0)); }
       return rank(a) - rank(b) || a.tier - b.tier;
     });
     var locked = lockedAll.slice(0, 3).map(function (l) {

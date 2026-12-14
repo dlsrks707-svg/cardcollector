@@ -78,7 +78,7 @@ test('첫 실행: 튜토리얼이 뜨고 시작 포인트가 보인다', functio
 test('홈: 진열 자리 3개·종족 특성 6줄·금장 자리', function () {
   var x = boot();
   eq(x.d.querySelectorAll('#displayRow .slot').length, 3);
-  eq(x.d.querySelectorAll('#traitList .trait-row').length, 6);
+  eq(x.d.querySelectorAll('#traitList .trait-row').length, 7);
   ok(x.d.querySelectorAll('#sealRow .seal').length >= 1);
   ok(text(x.w, '#homeRate').indexOf('/ 초') >= 0);
   close(x);
@@ -105,7 +105,7 @@ test('홈: 잠긴 산골마을은 이름을 흘리지 않고, 해금하면 시�
   var x2 = boot(saveWithMountain(y.w));
   click(x2.w, '[data-action="tab"][data-tab="home"]');
   ok(text(x2.w, '#traitList').indexOf('산골마을 · 산골의 평온') >= 0, '시리즈 특성 줄');
-  eq(x2.d.querySelectorAll('#traitList .trait-row').length, 7);
+  eq(x2.d.querySelectorAll('#traitList .trait-row').length, 8);
   ok(text(x2.w, '#sealRow').indexOf('산골마을') >= 0, '해금 후 금장 인장에 이름');
   close(x2);
   close(y);
@@ -135,7 +135,7 @@ test('카드팩: 해금한 산골마을 팩을 골라 열고, 신화(M)는 나�
     eq(c.seriesId, 'mountain_village', id + ' 은 산골마을 카드');
     ok(c.rarity !== 'M', 'M 카드 없음');
   });
-  ok(x.d.querySelector('#brandSub').textContent.indexOf('v1.0.5') >= 0, '버전 배지 v1.0.5');
+  ok(x.d.querySelector('#brandSub').textContent.indexOf('v1.0.6') >= 0, '버전 배지 v1.0.6');
   close(x);
   close(y);
 });
@@ -286,6 +286,84 @@ test('홈: 언데드 특성 줄이 오프라인 효율로 보이고, 공동묘�
   ok(und, '언데드 특성 줄');
   ok(und.textContent.indexOf('오프라인 효율') >= 0, '특성 이름');
   ok(und.textContent.indexOf('%') >= 0, '% 단위 수치');
+  close(x);
+  close(y);
+});
+
+function saveWithMadLab(w) {
+  var st = saved(w);
+  st.tutorialDone = true;
+  st.tutorialStep = -1;
+  st.points = 100000;
+  st.mileage = 6000;
+  st.unlockedSeries.push('mountain_village', 'dark_forest', 'spooky_graveyard');
+  w.TAVERN_DATA.cards.filter(function (c) { return c.seriesId === 'spooky_graveyard'; }).slice(0, 13)
+    .forEach(function (c) { st.collection[c.id] = { count: 1, star: 1, firstAt: 0 }; });
+  return JSON.stringify(st);
+}
+
+test('상점: 공동묘지 50%를 모으면 미친박사의 연구실(티어 4)이 ✦3,600 에 등장해 해금된다', function () {
+  var y = boot();
+  click(y.w, '[data-action="tut-skip"]');
+  var x = boot(saveWithMadLab(y.w));
+  click(x.w, '[data-action="tab"][data-tab="shop"]');
+  var btn = x.d.querySelector('[data-action="unlock-series"][data-id="mad_lab"]');
+  ok(btn, '미친박사의 연구실 해금 버튼이 상점에 보여야 함');
+  ok(!btn.disabled, '조건을 채웠으니 해금 가능');
+  eq(btn.textContent.indexOf('3,600') >= 0, true, '해금 비용 ✦3,600');
+  btn.dispatchEvent(new x.w.MouseEvent('click', { bubbles: true }));
+  var st = saved(x.w);
+  ok(st.unlockedSeries.indexOf('mad_lab') >= 0, '해금됨');
+  eq(st.mileage, 6000 - 3600);
+  click(x.w, '[data-action="tab"][data-tab="packs"]');
+  eq(x.d.querySelectorAll('#packSeries .bookmark').length, 5, '해금한 팩 책갈피 5개');
+  var pick = x.d.querySelector('[data-action="pack-series"][data-id="mad_lab"]');
+  ok(pick, '미친박사의 연구실 책갈피');
+  pick.dispatchEvent(new x.w.MouseEvent('click', { bubbles: true }));
+  ok(x.d.querySelector('.pack-hero').textContent.indexOf('미친박사의 연구실') >= 0, '팩 화면이 연구실로 바뀐다');
+  ok(x.d.querySelector('.pack-hero').textContent.indexOf('티어 4') >= 0);
+  click(x.w, '[data-action="open-pack"][data-multi="0"]');
+  eq(x.d.querySelectorAll('.reveal-card').length, 5);
+  click(x.w, '[data-action="reveal-skip"]');
+  click(x.w, '[data-action="reveal-done"]');
+  var DATA = x.w.TAVERN_DATA;
+  var ids = Object.keys(saved(x.w).collection).filter(function (id) {
+    return DATA.cards.filter(function (c) { return c.id === id; })[0].seriesId === 'mad_lab';
+  });
+  ok(ids.length > 0, '미친박사의 연구실 카드를 얻었다');
+  ids.forEach(function (id) {
+    var c = DATA.cards.filter(function (cc) { return cc.id === id; })[0];
+    ok(c.rarity !== 'M', 'M 카드 없음');
+    ok(['human', 'dwarf', 'monster', 'construct'].indexOf(c.race) >= 0, '인간/드워프/몬스터/피조물 카드');
+  });
+  close(x);
+  close(y);
+});
+
+test('도감: 미친박사의 연구실 25종 책갈피·시리즈 특성·피조물 할인 특성', function () {
+  var y = boot();
+  click(y.w, '[data-action="tut-skip"]');
+  var save = JSON.parse(saveWithMadLab(y.w));
+  save.unlockedSeries.push('mad_lab');
+  save.collection.clockwork_gear_mouse = { count: 1, star: 1, firstAt: 0 };
+  var x = boot(JSON.stringify(save));
+  click(x.w, '[data-action="tab"][data-tab="codex"]');
+  var mark = x.d.querySelector('[data-action="codex-series"][data-id="mad_lab"]');
+  ok(mark, '미친박사의 연구실 책갈피');
+  mark.dispatchEvent(new x.w.MouseEvent('click', { bubbles: true }));
+  eq(x.d.querySelectorAll('.grid-cards .card').length, 25);
+  ok(x.d.querySelector('.codex-trait').textContent.indexOf('연구실의 과부하') >= 0);
+  ok(x.d.querySelector('.codex-trait').textContent.indexOf('공동묘지의 정적') < 0, '다른 시리즈 특성이 섞이지 않는다');
+
+  click(x.w, '[data-action="tab"][data-tab="home"]');
+  var rows = x.d.querySelectorAll('#traitList .trait-row');
+  var con = null;
+  for (var i = 0; i < rows.length; i++) {
+    if (rows[i].textContent.indexOf('피조물') >= 0) con = rows[i];
+  }
+  ok(con, '피조물 특성 줄');
+  ok(con.textContent.indexOf('마일리지 상점 할인') >= 0, '특성 이름');
+  ok(con.textContent.indexOf('%') >= 0, '% 단위 수치');
   close(x);
   close(y);
 });

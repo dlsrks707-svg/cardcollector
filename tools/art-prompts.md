@@ -173,3 +173,45 @@ PY
 
 변환·콘택트 시트 생성은 `python3 tools/make_spooky_graveyard_art.py` 하나로 처리합니다.
 (5×5 시트 `art/spooky_graveyard_contact_sheet.jpg`, 등급 배지·이름 라벨 포함.)
+
+---
+
+# 시끌벅적 미친박사의 연구실 25종 (v1.0.6)
+
+공통 접두: `vertical portrait orientation, tall 2:3 composition, `
+공통 접미: `, bold thick black outlines, flat cel shading, high contrast western cartoon style like Panty and Stocking with Garterbelt, saturated colors, no text, no letters, no border, no frame`
+공통 배경: `cluttered mad scientist laboratory with bubbling green and purple flasks, brass gears and clockwork machines, glowing tesla coil with electric sparks, stone brick walls, shelves of glass jars`
+
+| 파일 | 프롬프트 요지 |
+| --- | --- |
+| `bottle_washer_assistant.png` | tired young human lab assistant scrubbing a soot-blackened glass flask with a long brush, rolled-up sleeves, wet stained apron, dark circles under his eyes |
+| `welding_goggle_apprentice.png` | cheerful young dwarf apprentice welder in a leather apron, big welding goggles pushed up, short singed beard, sparks flying from a welding rod |
+| `test_tube_slime.png` | cute round green slime creature with simple blinking eyes inside a glass test tube, tiny bubbles, cork stopper beside it |
+| `clockwork_gear_mouse.png` | small steampunk mechanical mouse built from brass gears and a clockwork spring, glowing blue lens eyes, sprinting across a lab table |
+| `cracked_flask_imp.png` | tiny mischievous green imp with pointy ears inside a large cracked glass flask, lifting a pot lid with green steam escaping, cheeky grin |
+| `creaking_steel_claw.png` | long articulated steel claw arm hanging from the ceiling gripping a small glass test tube, hinges and rivets, one loose screw, apologetic tilt |
+| `soot_stoker_dwarf.png` | stocky dwarf stoker with a soot-covered face and braided beard, thick leather gloves, heavy iron poker, glowing furnace coals beside him |
+| `blast_apron_apothecary.png` | calm human apothecary in a thick leather blast apron covered in scorch marks, goggles around his neck, holding a bubbling green vial |
+| `steam_pipe_fixer.png` | burly dwarf pipe fitter with a huge wrench on his shoulder, white steam bursting from a pressure valve, goggles, thick mustache |
+| `electrified_jar_bat.png` | cute small bat with frizzed-up fur and glowing blue eyes flying around a tesla coil, tiny electric arcs crackling on its fur, glass jar nearby |
+| `bubbling_potion_golem.png` | chubby golem with a transparent glass body filled with bubbling green potion, bubbles floating inside, brass limbs, simple happy face |
+| `copper_observer_drone.png` | small copper flying drone with one big camera-lens eye and little propeller wings, holding a tiny notebook and quill, rivets and pipes |
+| `poison_mist_toad.png` | plump purple toad with glowing spots puffing purple mist from its mouth, hiding under a wooden laboratory workbench, big wary eyes |
+| `chief_reagent_blender.png` | confident middle-aged human master reagent blender in a stained lab coat, pouring two vials together without measuring, swirling colorful fumes |
+| `high_voltage_coil_master.png` | focused dwarf coil master winding copper wire around a large glass lightning jar, arcs of electricity and blue ozone glow, thick leather gloves |
+| `steam_gauntlet_gate_golem.png` | bulky guard golem with riveted steel body and huge steam gauntlets, blasting a jet of white steam from its palm, glowing orange eye slit, at a heavy lab door |
+| `six_legged_mutant_chimera.png` | cute strange six-legged chimera pet with mismatched animal features, patchy fur and small brass leg braces, six little paws, curious eyes |
+| `winged_messenger_automaton.png` | small brass automaton with flapping brass wings carrying a rolled blueprint, clockwork gears at its joints, bird-like head, flying in the lab |
+| `bron.png` | jolly dwarf engineer Bron with half his beard singed short and a spark in the remaining hair, soot on his cheeks, rolled blueprint and pencil, big grin |
+| `clara_lab.png` | fearless young human female researcher Clara, messy auburn hair, modest stained lab coat buttoned high, drinking from a bubbling pink flask, ink-stained fingers, reckless grin |
+| `voltric.png` | massive heavy-armored robot guardian Voltric with riveted steel plating, huge vault door behind him, glowing amber eye, big ring of keys |
+| `theodore.png` | young human male magitech engineer Theodore in a leather coat with copper fittings, holding a glass sphere containing a trapped lightning bolt, glowing blue eyes |
+| `mirka.png` | elegant clockwork doll Mirka with brass joints and a visible winding key in her chest, porcelain face, modest high-collared dress, delicate tools in her hands |
+| `grimbol.png` | master dwarf blacksmith Grimbol with a braided brass-colored beard and leather smith apron, hammer in hand, intricate brass machine parts around him |
+| `ludwig.png` | wild-haired mad scientist Ludwig with white hair sticking out in every direction, soot on his face, cracked goggles, smoking flask, delighted maniacal grin, small explosion behind him |
+
+원본은 1024×1536 PNG입니다. APK 탑재본은 2:3 중앙 크롭 후 480×720 WebP(quality 76)로 변환했습니다.
+(25장 합계 약 1.42MB, 카드 일러스트 107장 합계 약 4.49MB.)
+
+변환·콘택트 시트 생성은 `python3 tools/make_mad_lab_art.py` 하나로 처리합니다.
+(5×5 시트 `art/mad_lab_contact_sheet.jpg`, 등급 배지·이름 라벨 포함.)

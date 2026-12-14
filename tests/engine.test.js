@@ -59,10 +59,10 @@ test('데이터: 시작의 선술집 7종 캐릭터가 모두 있다', function 
     ok(names.indexOf(n) >= 0, n + ' 카드 누락');
   });
   eq(DATA.cards.filter(function (c) { return c.seriesId === 'tavern_of_beginnings'; }).length, 7);
-  eq(DATA.cards.length, 82);
+  eq(DATA.cards.length, 107);
   var races = {};
   DATA.cards.forEach(function (c) { races[c.race] = true; });
-  ['human', 'dwarf', 'monster', 'elf', 'beastfolk', 'undead'].forEach(function (r) { ok(races[r], r + ' 종족 카드 없음'); });
+  ['human', 'dwarf', 'monster', 'elf', 'beastfolk', 'undead', 'construct'].forEach(function (r) { ok(races[r], r + ' 종족 카드 없음'); });
 });
 
 test('데이터: 산골마을 25종 — 등급 구성·시리즈 특성·명명 규칙', function () {
@@ -213,6 +213,85 @@ test('데이터: 으스스한 공동묘지 25종 — 등급 구성·언데드 �
   eq(ep.id, 'valentin');
 });
 
+test('데이터: 시끌벅적 미친박사의 연구실 25종 — 등급 구성·피조물 종족·시리즈 특성·해금 조건·명명 규칙', function () {
+  var con = DATA.races.construct;
+  ok(con, '피조물 종족 누락');
+  eq(con.name, '피조물');
+  eq(con.group, '영적·인공 존재');
+  eq(con.trait.name, '마일리지 상점 할인');
+  eq(con.trait.perPoint, 0.20);
+  eq(con.trait.unit, '%');
+  ok(con.lore.length > 20, '피조물 종족 로어');
+  eq(DATA.races.construct.master, undefined, '종족 마스터는 시리즈에만 있다');
+
+  var s = DATA.series.filter(function (x) { return x.id === 'mad_lab'; })[0];
+  ok(s, '시끌벅적 미친박사의 연구실 시리즈 누락');
+  eq(s.name, '시끌벅적 미친박사의 연구실');
+  eq(s.tier, 4);
+  eq(s.startPack, false);
+  eq(s.open, false);
+  eq(s.master.title, '광기의 수석 연구원');
+  eq(s.master.raceMultiplier, 2.0);
+  eq(s.master.encyclopediaPct, 0.1);
+  ok(s.trait && s.trait.name === '연구실의 과부하', '시리즈 특성 1개(연구실의 과부하)');
+  eq(s.trait.id, 'lab_overload');
+  ok(s.trait.text.indexOf('기본 방치 포인트') >= 0);
+  eq(s.trait.perPoint, 0.005);
+  eq(s.trait.unit, 'pt/s');
+  ok(s.description.indexOf('플라스크') >= 0 && s.description.indexOf('톱니바퀴') >= 0, '시리즈 설명');
+
+  var f = DATA.futureSeries.filter(function (x) { return x.id === 'mad_lab'; })[0];
+  ok(f, '미확인 카드팩 목록에 미친박사의 연구실이 있어야 함');
+  eq(f.tier, 4);
+  eq(f.unlock.series, 'spooky_graveyard');
+  eq(f.unlock.rate, 0.5);
+  eq(f.costMileage, 3600);
+  ok(f.hint.indexOf('공동묘지') >= 0, '해금 힌트');
+
+  var cards = DATA.cards.filter(function (c) { return c.seriesId === 'mad_lab'; });
+  eq(cards.length, 25);
+  var want = { N: 7, C: 6, UC: 5, R: 3, SR: 2, EP: 1, L: 1 };
+  var got = {};
+  cards.forEach(function (c) { got[c.rarity] = (got[c.rarity] || 0) + 1; });
+  eq(JSON.stringify(got), JSON.stringify(want));
+  eq(!!got.M, false, '미친박사의 연구실에는 신화(M) 카드가 없다');
+  cards.forEach(function (c) {
+    if (['N', 'C', 'UC'].indexOf(c.rarity) >= 0) eq(c.named, false, c.id + ' N·C·UC 는 named:false');
+    else eq(c.named, true, c.id + ' R 이상은 named:true');
+    ok(['human', 'dwarf', 'monster', 'construct'].indexOf(c.race) >= 0, c.id + ' 종족은 인간/드워프/몬스터/피조물');
+    eq(c.art, 'cards/' + c.id + '.webp', c.id + ' 일러스트 경로');
+    ok(c.quote && c.quote.length > 4, c.id + ' 한 줄 대사');
+  });
+  var byRace = {};
+  cards.forEach(function (c) { byRace[c.race] = (byRace[c.race] || 0) + 1; });
+  eq(byRace.construct, 9, '피조물 9종');
+  eq(byRace.human, 6, '인간 6종');
+  eq(byRace.dwarf, 6, '드워프 6종');
+  eq(byRace.monster, 4, '몬스터 4종');
+  var names = cards.map(function (c) { return c.name; });
+  ['약병 씻는 연구 조수', '용접 고글 견습공', '시험관 슬라임', '태엽 톱니 쥐', '금 간 플라스크 임프', '삐걱이는 강철 집게팔', '그을음 묻은 화로지기',
+   '방호 앞치마 조제사', '증기 배관 수리공', '감전된 유리병 박쥐', '보글거리는 약물 골렘', '구리 관측 드론', '독안개 두꺼비',
+   '수석 시약 배합사', '고압 코일 기술장', '증기 장갑 경비 골렘', '변이된 다리 여섯 키메라', '날개 달린 메신저 오토마톤',
+   "불꽃 수염의 설계자 '브론'", "무모한 시약 실험가 '클라라'", "지하 감옥의 강철 파수꾼 '볼트릭'",
+   "번개 항아리의 마법공학자 '테오도르'", "태엽 심장의 인형사 '미르카'", "황동 대장장이 '그림볼'", "폭주하는 천재 박사 '루드비히'"].forEach(function (n) {
+    ok(names.indexOf(n) >= 0, n + ' 카드 누락');
+  });
+  // 반드시 피조물이어야 하는 카드
+  ['clockwork_gear_mouse', 'creaking_steel_claw', 'bubbling_potion_golem', 'copper_observer_drone',
+   'steam_gauntlet_gate_golem', 'six_legged_mutant_chimera', 'winged_messenger_automaton', 'voltric', 'mirka'].forEach(function (id) {
+    var c = cards.filter(function (cc) { return cc.id === id; })[0];
+    ok(c, id + ' 카드 누락');
+    eq(c.race, 'construct', id + ' 카드는 피조물이어야 함');
+  });
+  var l = cards.filter(function (c) { return c.rarity === 'L'; })[0];
+  eq(l.id, 'ludwig');
+  eq(l.race, 'human');
+  ok(l.quote.length > 4);
+  var ep = cards.filter(function (c) { return c.rarity === 'EP'; })[0];
+  eq(ep.id, 'grimbol');
+  eq(ep.race, 'dwarf');
+});
+
 test('데이터: 네임드 카드는 R 이상, N·C·UC 인물 카드는 고유 이름 없는 직함 카드', function () {
   var naming = DATA.config.naming;
   ok(naming && naming.namedMinRarity === 'R', 'config.json 에 명명 규칙이 있어야 함');
@@ -252,7 +331,7 @@ test('데이터: 카드마다 종족 로어·한 줄 대사·일러스트가 있
     ok(fs.existsSync(p), c.id + ' 일러스트 파일 없음: ' + c.art);
     total += fs.statSync(p).size;
   });
-  ok(total < 3800 * 1024, '카드 일러스트 총 용량이 3.8MB 미만이어야 함: ' + total);
+  ok(total < 5000 * 1024, '카드 일러스트 총 용량이 5.0MB 미만이어야 함: ' + total);
 });
 
 test('데이터: data.js 가 JSON 원본과 같다 (재생성 필요 없음)', function () {
@@ -909,6 +988,71 @@ test('해금: 어두운 깊은 숲 50%(13종)를 모으면 으스스한 공동�
   eq(g.engine.unlockSeries(g.state, 'spooky_graveyard').reason, 'condition');
 });
 
+test('해금: 공동묘지 50%(13종)를 모으면 미친박사의 연구실을 ✦3,600 으로 해금한다', function () {
+  var f = fresh();
+  var gcards = DATA.cards.filter(function (c) { return c.seriesId === 'spooky_graveyard'; }).slice(0, 13);
+  gcards.forEach(function (c) { f.state.collection[c.id] = { count: 1, star: 1 }; });
+  var fdata = DATA.futureSeries.filter(function (x) { return x.id === 'mad_lab'; })[0];
+  eq(f.engine.futureStatus(f.state, fdata).conditionMet, true, '공동묘지 13/25 = 52%');
+  eq(f.engine.unlockSeries(f.state, 'mad_lab').reason, 'mileage');
+  f.state.mileage = 3600;
+  var u = f.engine.unlockSeries(f.state, 'mad_lab');
+  eq(u.ok, true);
+  eq(f.state.mileage, 0);
+  eq(f.engine.seriesStats(f.state, 'mad_lab').total, 25);
+  f.state.points = 1e9;
+  var r = f.engine.openPack(f.state, 'mad_lab', {});
+  eq(r.ok, true);
+  r.cards.forEach(function (c) {
+    eq(f.engine.getCard(c.id).seriesId, 'mad_lab', c.id + ' 은 미친박사의 연구실 카드');
+    eq(c.rarity === 'M', false, 'M 카드 없음');
+  });
+  // 12종(48%)만으로는 조건이 모자란다.
+  var g = fresh();
+  DATA.cards.filter(function (c) { return c.seriesId === 'spooky_graveyard'; }).slice(0, 12)
+    .forEach(function (c) { g.state.collection[c.id] = { count: 1, star: 1 }; });
+  g.state.mileage = 3600;
+  eq(g.engine.futureStatus(g.state, fdata).conditionMet, false);
+  eq(g.engine.unlockSeries(g.state, 'mad_lab').reason, 'condition');
+});
+
+test('시리즈 특성: 연구실의 과부하가 기본 방치 적립량을 올린다', function () {
+  var f = fresh();
+  eq(f.engine.seriesTraitSummary(f.state).length, 0, '해금 전에는 시리즈 특성이 보이지 않는다');
+  f.state.unlockedSeries.push('mad_lab');
+  var sum = f.engine.seriesTraitSummary(f.state);
+  eq(sum.length, 1);
+  eq(sum[0].trait, '연구실의 과부하');
+  eq(sum[0].owned, false);
+  var rate0 = f.engine.pointsPerSecond(f.state);
+  own(f.engine, f.state, 'bottle_washer_assistant'); // 인간 N 5pt
+  own(f.engine, f.state, 'clockwork_gear_mouse'); // 피조물 N 5pt
+  var per = DATA.series.filter(function (s) { return s.id === 'mad_lab'; })[0].trait.perPoint;
+  near(f.engine.seriesTraitValue(f.state, 'mad_lab'), 10 * per, 1e-12);
+  near(f.engine.pointsPerSecond(f.state), rate0 + 10 * per + 5 * 0.02, 1e-12, '기본 적립량에 더해진다');
+});
+
+test('피조물 마일리지 상점 할인: 피조물 카드를 모으면 암시장 카드 가격이 내려간다', function () {
+  var f = fresh();
+  var base = f.engine.marketPrice(f.state, 'SR');
+  eq(base, 400);
+  own(f.engine, f.state, 'mirka'); // 피조물 SR 80pt
+  own(f.engine, f.state, 'voltric'); // 피조물 R 40pt
+  var val = f.engine.raceValue(f.state, 'construct');
+  near(val, (80 + 40) * 0.20, 1e-12);
+  eq(f.engine.marketPrice(f.state, 'SR'), Math.round(400 * (1 - val / 100)));
+  ok(f.engine.marketPrice(f.state, 'SR') < base, '할인 적용');
+  // 카드팩 가격(포인트)은 피조물과 무관하다.
+  var g = fresh();
+  eq(g.engine.packPrice(g.state, false), f.engine.packPrice(f.state, false));
+  // 할인 상한(martDiscountCap 50%)을 넘지 않는다.
+  var h = fresh();
+  DATA.cards.filter(function (c) { return c.race === 'construct'; })
+    .forEach(function (c) { h.state.collection[c.id] = { count: 1, star: 5 }; });
+  ok(h.engine.raceValue(h.state, 'construct') / 100 > 0.5, '상한을 넘는 기여도');
+  eq(h.engine.marketPrice(h.state, 'L'), Math.round(2200 * 0.5));
+});
+
 test('언데드 오프라인 효율: 공동묘지 카드를 모으면 오프라인 적립 효율이 늘어난다', function () {
   var f = fresh();
   var base = f.engine.econ.offlineEfficiency;
@@ -954,6 +1098,22 @@ test('도감: 으스스한 공동묘지 100% 완성 시 칭호 으스스한 공�
   eq(m.title, '으스스한 공동묘지의 주인');
   ok(m.races.indexOf('undead') >= 0 && m.races.indexOf('human') >= 0, '시리즈 종족 배율 대상');
   eq(f.engine.seriesStats(f.state, 'spooky_graveyard').complete, true);
+  near(f.engine.encyclopediaMultiplier(f.state), 1.1, 1e-9);
+});
+
+test('도감: 미친박사의 연구실 100% 완성 시 칭호 광기의 수석 연구원이 붙는다', function () {
+  var f = fresh();
+  f.state.unlockedSeries.push('mad_lab');
+  DATA.cards.filter(function (c) { return c.seriesId === 'mad_lab'; })
+    .forEach(function (c) { f.state.collection[c.id] = { count: 1, star: 1 }; });
+  var granted = f.engine.checkMaster(f.state, NOW);
+  var m = granted.filter(function (g) { return g.seriesId === 'mad_lab'; })[0];
+  ok(m, '미친박사의 연구실 마스터 지급');
+  eq(m.title, '광기의 수석 연구원');
+  ['human', 'dwarf', 'monster', 'construct'].forEach(function (r) {
+    ok(m.races.indexOf(r) >= 0, r + ' 종족도 배율 대상');
+  });
+  eq(f.engine.seriesStats(f.state, 'mad_lab').complete, true);
   near(f.engine.encyclopediaMultiplier(f.state), 1.1, 1e-9);
 });
 
