@@ -306,6 +306,49 @@ h1, h2, h3, p { margin: 0; }
 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .btn-row .btn { flex: 1 1 130px; }
 
+/* 토글 질 (필터) */
+.chip {
+  appearance: none; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 5px 10px; border-radius: 999px;
+  font-size: 11px; font-weight: 700; letter-spacing: -.2px;
+  color: #d9c09a; background: rgba(0, 0, 0, .28);
+  border: 1px solid #6a4a26;
+  transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+.chip b { font-variant-numeric: tabular-nums; }
+.chip.on {
+  color: #3a2506;
+  background: linear-gradient(180deg, #f4d98f, #d3a344);
+  border-color: #f8e2a4;
+  box-shadow: 0 0 10px rgba(255, 196, 92, .3);
+}
+
+/* ---------- 일일 선술집 의뢰 ---------- */
+.quest-list { display: flex; flex-direction: column; gap: 8px; }
+.quest {
+  display: grid; grid-template-columns: 30px 1fr auto; gap: 9px; align-items: center;
+  padding: 9px 10px; border-radius: 11px;
+  background: rgba(0, 0, 0, .22); border: 1px solid #4b321b;
+}
+.quest.ready { border-color: #b8862f; background: linear-gradient(90deg, rgba(232, 182, 76, .14), rgba(0, 0, 0, .2)); }
+.quest.claimed { opacity: .62; }
+.quest-ic {
+  width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center;
+  font-size: 15px; background: rgba(0, 0, 0, .3); border: 1px solid #5a3d20;
+}
+.quest-name { font-size: 12px; color: #f0dcb8; display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.quest-reward { font-size: 10px; color: #ffd991; white-space: nowrap; }
+.quest-desc { font-size: 10.5px; color: var(--muted); }
+.quest-bar {
+  display: block; height: 5px; margin-top: 5px; border-radius: 3px;
+  background: rgba(0, 0, 0, .4); overflow: hidden;
+}
+.quest-bar i { display: block; height: 100%; background: linear-gradient(90deg, #8f6420, #f4d489); }
+.quest.ready .quest-bar i { background: linear-gradient(90deg, #c79a2c, #fff0b8); }
+.quest-prog { font-size: 10px; color: #b99a72; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.quest .btn.small { min-width: 62px; }
+
 /* ---------- 카드팩 ---------- */
 .pack-hero {
   border-radius: var(--radius);
@@ -433,26 +476,25 @@ h1, h2, h3, p { margin: 0; }
   box-shadow: 0 0 14px rgba(255, 190, 90, .35), 0 5px 12px rgba(0, 0, 0, .45);
 }
 
-/* 성급 연출 */
+/* 성급 연출 — ★3·★4는 은은한 광택만 */
 .card[data-star="3"] .card-art::before,
 .card[data-star="4"] .card-art::before {
   content: ""; position: absolute; inset: 0; z-index: 1;
   background: linear-gradient(115deg, transparent 35%, rgba(255, 255, 255, .28) 48%, transparent 60%);
   mix-blend-mode: screen; pointer-events: none;
 }
-.card[data-star="5"] .card-art::before {
-  content: ""; position: absolute; inset: 0; z-index: 1;
-  background: linear-gradient(115deg, rgba(255, 120, 200, .25), rgba(120, 255, 230, .22), rgba(255, 220, 120, .3), rgba(150, 130, 255, .22));
-  background-size: 300% 300%;
-  mix-blend-mode: screen; pointer-events: none;
-  animation: holo 4.6s linear infinite;
+/* ★5는 일러스트 위에 아무것도 덮지 않는다. 테두리만 금장으로 정돈한다. */
+.card[data-star="5"] .card-frame {
+  border: 2px solid #f2c96c;
+  background: linear-gradient(150deg, #fff1c6, #e3bd62 42%, #a4772a 68%, #f2c96c);
+  box-shadow: 0 5px 12px rgba(0, 0, 0, .45);
 }
 .card[data-star="5"] .card-frame::after {
-  content: ""; position: absolute; inset: -1px; border-radius: 12px;
-  box-shadow: 0 0 16px rgba(255, 226, 140, .55), inset 0 0 10px rgba(255, 236, 170, .45);
+  content: ""; position: absolute; inset: -3px; border-radius: 14px;
+  border: 1px solid rgba(242, 201, 108, .55);
+  box-shadow: 0 0 16px rgba(242, 201, 108, .45), inset 0 0 10px rgba(255, 232, 170, .22);
   pointer-events: none;
 }
-@keyframes holo { 0% { background-position: 0% 50%; } 100% { background-position: 300% 50%; } }
 .card[data-star="5"] .card-name { color: #fff3c9; }
 
 /* ---------- 업그레이드 ---------- */
@@ -469,9 +511,11 @@ h1, h2, h3, p { margin: 0; }
 .upg-name { font-size: 12.5px; color: #f0dcb8; }
 .upg-desc { font-size: 10.5px; color: var(--muted); }
 .upg-lv { font-size: 10.5px; color: #d7b17a; margin-top: 2px; }
-.pips { display: flex; gap: 3px; margin-top: 4px; }
+.pips { display: flex; gap: 3px; margin-top: 4px; flex-wrap: wrap; }
 .pip { width: 9px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .12); }
 .pip.on { background: linear-gradient(90deg, #a97a29, #f3d68d); box-shadow: 0 0 5px rgba(255, 200, 90, .35); }
+.pips.dense { gap: 2px; }
+.pips.dense .pip { width: 5px; height: 4px; }
 .upg-buy { min-width: 88px; }
 
 .star-row {
@@ -644,6 +688,23 @@ h1, h2, h3, p { margin: 0; }
 .reveal-card.epic .reveal-inner { box-shadow: 0 0 12px rgba(255, 180, 70, .7); }
 .reveal-summary { display: flex; gap: 10px; justify-content: center; font-size: 11px; color: #d3b995; margin-top: 10px; flex-wrap: wrap; }
 .reveal-summary b { color: #ffe0a0; }
+
+/* 10팩 핵심 요약 */
+.reveal-banner {
+  display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap;
+  margin: -2px 0 8px; padding: 7px 34px 7px 12px; border-radius: 10px;
+  background: linear-gradient(90deg, rgba(232, 182, 76, .2), rgba(126, 240, 224, .14));
+  border: 1px solid rgba(242, 201, 108, .45);
+  font-size: 11.5px; color: #ffe6b0; letter-spacing: -.2px;
+}
+.reveal-banner b { font-size: 13px; font-variant-numeric: tabular-nums; }
+.reveal-banner .rb-new { color: #ffe28a; }
+.reveal-banner .rb-high { color: #d8fff6; border-left: 1px dashed rgba(160, 120, 70, .5); padding-left: 10px; }
+.reveal-filter { display: flex; gap: 6px; margin: 0 0 8px; }
+.reveal-filter .chip { flex: 1 1 auto; justify-content: center; }
+.reveal-grid.core-only .reveal-card:not([data-core="1"]) { display: none; }
+.reveal-empty-note { margin: 4px 0 2px; font-size: 11px; color: var(--muted); text-align: center; }
+.reveal-empty-note b { color: #ffd991; }
 
 .flare {
   position: fixed; inset: 0; z-index: 70; pointer-events: none;

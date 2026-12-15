@@ -894,6 +894,123 @@ test('일일: 하루 1회 무료 팩, 날짜가 바뀌면 다시 생긴다', fun
   eq(f.engine.freePacksLeft(f.state, tomorrow), 1);
 });
 
+/* ---------- 4b. 일일 선술집 의뢰 ---------- */
+
+function questEngine() {
+  var clock = { t: NOW };
+  var engine = E.createEngine(DATA, { rnd: E.mulberry32(31), now: function () { return clock.t; } });
+  var state = engine.defaultState(NOW);
+  return { engine: engine, state: state, clock: clock };
+}
+
+function questOf(engine, state, id, now) {
+  return engine.dailyQuestInfo(state, now).quests.filter(function (q) { return q.id === id; })[0];
+}
+
+test('의뢰: 3종이 정의되어 있고 처음에는 진행도 0·수령 불가', function () {
+  var f = questEngine();
+  var info = f.engine.dailyQuestInfo(f.state, NOW);
+  eq(info.quests.length, 3);
+  eq(info.quests.map(function (q) { return q.id; }).join(','), 'taste,handwork,patrol');
+  eq(info.date, f.engine.dateKey(NOW));
+  info.quests.forEach(function (q) {
+    eq(q.cur, 0, q.id + ' 진행도 0');
+    eq(q.done, false);
+    eq(q.canClaim, false);
+    ok(q.rewardText.length > 0, q.id + ' 보상 문구');
+  });
+  eq(f.engine.claimDailyQuest(f.state, 'taste', NOW).reason, 'progress');
+  eq(f.engine.claimDailyQuest(f.state, 'nope', NOW).reason, 'unknown');
+});
+
+test('의뢰: 팩 개봉·강화·상점 행동이 각각 진행도를 올린다', function () {
+  var f = questEngine();
+  f.state.points = 1e9;
+  f.state.mileage = 1e9;
+  // 1) 카드팩 3회 개봉 (10팩은 10회로 센다)
+  f.engine.openPack(f.state, 'tavern_of_beginnings', {});
+  f.engine.openPack(f.state, 'tavern_of_beginnings', {});
+  eq(questOf(f.engine, f.state, 'taste', NOW).cur, 2);
+  f.engine.openPack(f.state, 'tavern_of_beginnings', { multi: true });
+  eq(questOf(f.engine, f.state, 'taste', NOW).cur, 3, 'target 에서 멈춘다');
+  eq(questOf(f.engine, f.state, 'taste', NOW).done, true);
+  // 2) 성급 강화 / 공용 업그레이드
+  eq(questOf(f.engine, f.state, 'handwork', NOW).cur, 0);
+  var someCard = Object.keys(f.state.collection)[0];
+  f.engine.upgradeStar(f.state, someCard);
+  eq(questOf(f.engine, f.state, 'handwork', NOW).done, true);
+  // 3) 상점 방문·구매·새로고침
+  eq(questOf(f.engine, f.state, 'patrol', NOW).cur, 0);
+  f.engine.noteMarketVisit(f.state, NOW);
+  eq(questOf(f.engine, f.state, 'patrol', NOW).done, true);
+  f.engine.noteMarketVisit(f.state, NOW);
+  eq(questOf(f.engine, f.state, 'patrol', NOW).cur, 1, 'target 을 넘지 않는다');
+});
+
+test('의뢰: 업그레이드·암시장 구매·새로고침도 각각 진행도로 친다', function () {
+  var f = questEngine();
+  f.state.points = 1e9;
+  f.state.mileage = 1e9;
+  eq(f.engine.buyUpgrade(f.state, 'host').ok, true);
+  eq(questOf(f.engine, f.state, 'handwork', NOW).done, true);
+  f.engine.ensureMarket(f.state, NOW);
+  var before = questOf(f.engine, f.state, 'patrol', NOW).cur;
+  eq(before, 0);
+  f.engine.refreshMarket(f.state, NOW);
+  eq(questOf(f.engine, f.state, 'patrol', NOW).done, true);
+  // 구매도 같은 카운터를 올린다(이미 target 이라 그대로 1)
+  if (f.state.market.slots.length) f.engine.buyMarketItem(f.state, 0);
+  eq(questOf(f.engine, f.state, 'patrol', NOW).cur, 1);
+});
+
+test('의뢰: 수령하면 보상이 한 번만 들어온다', function () {
+  var f = questEngine();
+  f.state.points = 1e9;
+  for (var i = 0; i < 3; i++) f.engine.openPack(f.state, 'tavern_of_beginnings', {});
+  var q = questOf(f.engine, f.state, 'taste', NOW);
+  eq(q.canClaim, true);
+  var points = f.state.points;
+  var earn = f.state.stats.pointsEarned;
+  var r = f.engine.claimDailyQuest(f.state, 'taste', NOW);
+  eq(r.ok, true);
+  eq(r.reward.points, 500);
+  eq(f.state.points, points + 500);
+  eq(f.state.stats.pointsEarned, earn + 500);
+  eq(questOf(f.engine, f.state, 'taste', NOW).claimed, true);
+  eq(questOf(f.engine, f.state, 'taste', NOW).canClaim, false);
+  eq(f.engine.claimDailyQuest(f.state, 'taste', NOW).reason, 'claimed');
+  eq(f.state.points, points + 500, '두 번째 수령은 보상이 없다');
+  // 마일리지 보상 의뢰
+  f.state.mileage = 0;
+  f.engine.noteMarketVisit(f.state, NOW);
+  var m = f.engine.claimDailyQuest(f.state, 'patrol', NOW);
+  eq(m.ok, true);
+  eq(f.state.mileage, 40);
+});
+
+test('의뢰: 날짜가 바뀌면 진행도와 수령 기록이 모두 초기화된다', function () {
+  var f = questEngine();
+  f.state.points = 1e9;
+  for (var i = 0; i < 3; i++) f.engine.openPack(f.state, 'tavern_of_beginnings', {});
+  f.engine.noteMarketVisit(f.state, NOW);
+  f.engine.claimDailyQuest(f.state, 'taste', NOW);
+  f.engine.claimDailyQuest(f.state, 'patrol', NOW);
+  var today = f.engine.dailyQuestInfo(f.state, NOW);
+  eq(today.quests[0].claimed, true);
+  // 다음 날 자정 후
+  f.clock.t = NOW + 24 * 3600 * 1000;
+  var tomorrow = f.engine.dailyQuestInfo(f.state, f.clock.t);
+  eq(tomorrow.date, f.engine.dateKey(f.clock.t));
+  tomorrow.quests.forEach(function (q) {
+    eq(q.cur, 0, q.id + ' 진행도 초기화');
+    eq(q.claimed, false, q.id + ' 수령 기록 초기화');
+    eq(q.canClaim, false);
+  });
+  // 새 날에도 다시 모아서 받을 수 있다.
+  for (var k = 0; k < 3; k++) f.engine.openPack(f.state, 'tavern_of_beginnings', {});
+  eq(f.engine.claimDailyQuest(f.state, 'taste', f.clock.t).ok, true);
+});
+
 /* ---------- 5. 강화 ---------- */
 
 test('강화: 성급이 오르면 비용을 내고 배율이 적용된다', function () {
@@ -940,10 +1057,30 @@ test('업그레이드: 공용 업그레이드 비용과 최대 레벨', function
   f.engine.buyUpgrade(f.state, 'host');
   eq(f.engine.upgradeLevel(f.state, 'host'), 1);
   ok(f.engine.upgradeCostOf(f.state, 'host') > c1);
-  for (var i = 0; i < 20; i++) f.engine.buyUpgrade(f.state, 'host');
-  eq(f.engine.upgradeLevel(f.state, 'host'), 10);
+  for (var i = 0; i < 30; i++) f.engine.buyUpgrade(f.state, 'host');
+  eq(f.engine.upgradeLevel(f.state, 'host'), 25);
   eq(f.engine.upgradeCostOf(f.state, 'host'), null);
   eq(f.engine.buyUpgrade(f.state, 'host').reason, 'max');
+});
+
+test('밸런스: 선술집 호객은 Lv.25까지 오르고 비용 곡선이 버플로하지 않는다', function () {
+  var f = fresh();
+  var host = DATA.config.upgrades.filter(function (u) { return u.id === 'host'; })[0];
+  eq(host.maxLevel, 25);
+  f.state.points = 1e9;
+  var prev = 0;
+  for (var lv = 0; lv < 25; lv++) {
+    var cost = f.engine.upgradeCostOf(f.state, 'host');
+    ok(isFinite(cost) && cost > 0, 'Lv.' + (lv + 1) + ' 비용이 유효: ' + cost);
+    ok(cost > prev, 'Lv.' + (lv + 1) + ' 비용이 오른다');
+    prev = cost;
+    eq(f.engine.buyUpgrade(f.state, 'host').ok, true, 'Lv.' + (lv + 1) + ' 구매');
+  }
+  eq(f.engine.upgradeLevel(f.state, 'host'), 25);
+  ok(prev < 1e9, 'Lv.25 비용이 10억 미만: ' + prev);
+  eq(f.engine.upgradeCostOf(f.state, 'host'), null, '최대 레벨이면 비용이 없다');
+  // 효과: 초당 획득량이 perLevel × 25 만큼 는진다.
+  near(f.engine.pointsPerSecond(f.state), 2.0 + host.perLevel * 25, 1e-9);
 });
 
 /* ---------- 6. 도감 · 마스터 보너스 ---------- */
@@ -1053,6 +1190,109 @@ test('업적: 100% 완성은 금장으로 게시판에 남는다', function () {
   ok(full, '완성 업적이 열려야 함');
   eq(full.gold, true);
   ok(f.state.achievements.full1);
+});
+
+test('업적: 기존 6종 + 중·후반 12종 = 18종이 정의되어 있다', function () {
+  var list = DATA.config.achievements;
+  eq(list.length, 18);
+  var ids = list.map(function (a) { return a.id; });
+  ['packs5', 'packs10', 'elf1', 'half1', 'multi1', 'full1'].forEach(function (id) {
+    ok(ids.indexOf(id) >= 0, '기존 업적 ' + id);
+  });
+  ['uniq30', 'uniq60', 'uniq100', 'uniq150', 'uniq212', 'series3', 'series5', 'series10', 'packs50', 'packs200', 'multi10', 'mythic1']
+    .forEach(function (id) { ok(ids.indexOf(id) >= 0, '신규 업적 ' + id); });
+  var types = {};
+  list.forEach(function (a) { types[a.type] = (types[a.type] || 0) + 1; });
+  eq(types.uniqueCards, 5);
+  eq(types.seriesComplete, 4);
+  eq(types.packsOpened, 4);
+  eq(types.multiPacks, 2);
+  eq(types.rarityCollected, 1);
+  // 212종 업적은 실제 카드 수와 맞아떨어져야 한다.
+  var full = list.filter(function (a) { return a.id === 'uniq212'; })[0];
+  eq(full.target, DATA.cards.length);
+  eq(DATA.cards.length, 212);
+});
+
+test('업적: 고유 카드 수집(uniqueCards)이 종 수에 맞게 순서대로 지급된다', function () {
+  var f = fresh();
+  var ids = DATA.cards.map(function (c) { return c.id; });
+  var order = [30, 60, 100, 150];
+  var expectIds = ['uniq30', 'uniq60', 'uniq100', 'uniq150'];
+  order.forEach(function (n, idx) {
+    while (Object.keys(f.state.collection).length < n) {
+      var id = ids[Object.keys(f.state.collection).length];
+      own(f.engine, f.state, id);
+    }
+    var got = f.engine.checkAchievements(f.state).map(function (u) { return u.id; });
+    ok(got.indexOf(expectIds[idx]) >= 0, n + '종에서 ' + expectIds[idx] + ' 지급');
+    if (idx > 0) ok(got.indexOf(expectIds[idx - 1]) < 0, '이전 단계는 다시 지급되지 않는다');
+  });
+  eq(f.engine.achievementProgress(f.state, { type: 'uniqueCards', target: 150 }).cur, 150);
+  // 전 종 완성
+  DATA.cards.forEach(function (c) { own(f.engine, f.state, c.id); });
+  var all = f.engine.checkAchievements(f.state).map(function (u) { return u.id; });
+  ok(all.indexOf('uniq212') >= 0, '212종 전 종 완성 지급');
+  eq(f.engine.achievementProgress(f.state, { type: 'uniqueCards', target: 212 }).cur, 212);
+});
+
+test('업적: 신화(M) 등급 첫 수집이 한 번만 지급된다', function () {
+  var f = fresh();
+  var mythic = DATA.cards.filter(function (c) { return c.rarity === 'M'; })[0];
+  ok(mythic, '신화 카드가 데이터에 있다');
+  eq(f.engine.achievementProgress(f.state, { type: 'rarityCollected', rarity: 'M', target: 1 }).cur, 0);
+  own(f.engine, f.state, mythic.id);
+  eq(f.engine.achievementProgress(f.state, { type: 'rarityCollected', rarity: 'M', target: 1 }).cur, 1);
+  var got = f.engine.checkAchievements(f.state).map(function (u) { return u.id; });
+  ok(got.indexOf('mythic1') >= 0, '신화 첫 수집 업적');
+  var before = f.state.points;
+  eq(f.engine.checkAchievements(f.state).length, 0, '두 번 지급되지 않는다');
+  eq(f.state.points, before);
+});
+
+test('업적: 시리즈 완성 3·5·10개와 팩 50·200회·10팩 10회가 단계별로 열린다', function () {
+  var f = fresh();
+  // 팩 개봉 수는 통계로만 올려 판정한다(실제 개봉 없이).
+  f.state.stats.packsOpened = 50;
+  var got = f.engine.checkAchievements(f.state).map(function (u) { return u.id; });
+  ok(got.indexOf('packs50') >= 0, '50회 업적');
+  f.state.stats.packsOpened = 200;
+  got = f.engine.checkAchievements(f.state).map(function (u) { return u.id; });
+  ok(got.indexOf('packs200') >= 0, '200회 업적');
+  f.state.stats.multiPacksOpened = 10;
+  got = f.engine.checkAchievements(f.state).map(function (u) { return u.id; });
+  ok(got.indexOf('multi10') >= 0, '10팩 10회 업적');
+  // 시리즈 완성은 마스터 기록으로 판정한다.
+  var seriesIds = DATA.series.map(function (s) { return s.id; });
+  seriesIds.slice(0, 3).forEach(function (id) { f.state.master[id] = { title: id, races: [] }; });
+  got = f.engine.checkAchievements(f.state).map(function (u) { return u.id; });
+  ok(got.indexOf('series3') >= 0, '3개 완성 업적');
+  ok(got.indexOf('series5') < 0, '5개는 아직');
+  seriesIds.slice(3, 5).forEach(function (id) { f.state.master[id] = { title: id, races: [] }; });
+  got = f.engine.checkAchievements(f.state).map(function (u) { return u.id; });
+  ok(got.indexOf('series5') >= 0, '5개 완성 업적');
+  seriesIds.slice(5, 10).forEach(function (id) { f.state.master[id] = { title: id, races: [] }; });
+  got = f.engine.checkAchievements(f.state).map(function (u) { return u.id; });
+  ok(got.indexOf('series10') >= 0, '10개 올 마스터 업적');
+  eq(Object.keys(f.state.master).length, 10);
+});
+
+test('업적: 예전 저장본(tavern.save.v1)을 불러와도 새 업적이 안전하게 평가·지급된다', function () {
+  var f = fresh();
+  // v1.1.1 까지의 저장본처럼 새 필드가 전혀 없는 상태.
+  var old = { v: 1, points: 100, mileage: 10, collection: {}, upgrades: { host: 3 }, stats: { packsOpened: 12, pulls: 60, multiPacksOpened: 2, byRarity: {} } };
+  DATA.cards.slice(0, 62).forEach(function (c) { old.collection[c.id] = { count: 1, star: 1 }; });
+  var st = f.engine.load(clone(old), NOW);
+  ok(st.daily && st.daily.quests, '일일 의뢰 필드가 채워진다');
+  ok(st.daily.questClaims, '수령 기록 필드가 채워진다');
+  var granted = f.engine.checkAchievements(st, NOW).map(function (u) { return u.id; });
+  ok(granted.indexOf('uniq30') >= 0, '고유 30종 업적이 지급');
+  ok(granted.indexOf('uniq60') >= 0, '고유 60종 업적이 지급');
+  ok(st.points > 100, '보상 포인트가 들어온다');
+  // 저장 → 다시 불러도 같은 평가(중복 지급 없음)
+  var again = f.engine.load(f.engine.save(st), NOW);
+  eq(f.engine.checkAchievements(again, NOW).length, 0);
+  ok(again.achievements.uniq60, '저장본에 업적이 남는다');
 });
 
 /* ---------- 8. 상점 ---------- */

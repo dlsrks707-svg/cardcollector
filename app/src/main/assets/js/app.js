@@ -10,7 +10,7 @@
   if (!DATA) return;
   var E = window.TavernEngine.createEngine(DATA);
   var SAVE_KEY = DATA.config.saveKey || 'tavern.save.v1';
-  var APP_VERSION = '1.1.1';
+  var APP_VERSION = '1.2.0';
 
   var $ = function (sel) { return document.querySelector(sel); };
   var modalRoot = $('#modalRoot');
@@ -22,6 +22,8 @@
     series: null,
     codexSeries: null,
     revealTimer: null,
+    revealMode: 'all',
+    starFilter: false,
     tutorialStep: -1,
     tutorialPaused: false,
     lastJackpotToast: 0
@@ -58,6 +60,8 @@
     }
     // 저장본을 열 때 이미 조건을 채운 자동 해금 팩이 있으면 바로 연다.
     ui.autoUnlockedOnLoad = E.checkAutoUnlock(st, Date.now());
+    // 예전 저장본으로도 새 업적(고유 카드·신화 수집 등)이 빠짐없이 평가·지급되게 한다.
+    ui.achievementsOnLoad = E.checkAchievements(st, Date.now());
     return st;
   }
 
@@ -101,6 +105,7 @@
       if (screen && typeof screen.scrollIntoView === 'function') screen.scrollIntoView({ block: 'start' });
       window.scrollTo(0, 0);
     } catch (e) { /* jsdom 등 스크롤 미지원 환경 */ }
+    if (tab === 'shop') { E.noteMarketVisit(state, Date.now()); save(); }
     if (tab === 'home') renderHome();
     if (tab === 'packs') renderPacks();
     if (tab === 'codex') renderCodex();
@@ -168,11 +173,38 @@
     });
     $('#sealRow').innerHTML = seals.join('');
 
+    renderQuests();
+
     var line = '한 잔 하지. 모험은 그다음이야.';
     if (state.master.tavern_of_beginnings) line = '대백과에 금장이 찍혔군. 자네가 이 집의 자랑일세.';
     else if (state.pendingOffline) line = '자리 비운 사이에도 불은 꺼지지 않았지.';
     else if (!Object.keys(state.collection).length) line = '첫 손님이군. 빈손으로 보내진 않겠네.';
     $('#tomLine').textContent = line;
+  }
+
+  /* 일일 선술집 의뢰 */
+  function renderQuests() {
+    var box = $('#homeQuests');
+    if (!box) return;
+    var dq = E.dailyQuestInfo(state, Date.now());
+    var ready = dq.quests.filter(function (q) { return q.canClaim; }).length;
+    var dateEl = $('#questDate');
+    if (dateEl) dateEl.textContent = dq.date + (ready > 0 ? ' · 수령 가능 ' + ready + '개' : ' · 자정에 새로');
+    box.innerHTML = dq.quests.map(function (q) {
+      var pct = Math.round(q.rate * 100);
+      var btn;
+      if (q.claimed) btn = '<button class="btn small" disabled>수령 완료</button>';
+      else if (q.canClaim) btn = '<button class="btn small gold" data-action="claim-quest" data-id="' + q.id + '">수령</button>';
+      else btn = '<button class="btn small" disabled>진행 중</button>';
+      return '<div class="quest' + (q.claimed ? ' claimed' : '') + (q.canClaim ? ' ready' : '') + '" data-quest="' + q.id + '">' +
+        '<div class="quest-ic" aria-hidden="true">' + (q.icon || '📜') + '</div>' +
+        '<div class="quest-main">' +
+        '<div class="quest-name">' + esc(q.name) + ' <span class="quest-reward">' + esc(q.rewardText) + '</span></div>' +
+        '<div class="quest-desc">' + esc(q.desc) + '</div>' +
+        '<span class="quest-bar"><i style="width:' + pct + '%"></i></span>' +
+        '<div class="quest-prog">' + q.cur + ' / ' + q.target + (q.claimed ? ' · 완료' : '') + '</div>' +
+        '</div>' + btn + '</div>';
+    }).join('');
   }
 
   /* 카드 한 장 */
@@ -296,6 +328,7 @@
       var maxed = cost === null;
       var afford = u.currency === 'mileage' ? state.mileage >= cost : state.points >= cost;
       var pips = '';
+      var dense = u.maxLevel > 12;
       for (var i = 0; i < u.maxLevel; i++) pips += '<span class="pip' + (i < lv ? ' on' : '') + '"></span>';
       var effect = '';
       if (u.id === 'host') effect = '현재 +' + rf(u.perLevel * lv) + ' /초';
@@ -308,7 +341,7 @@
         '<div class="upg-main"><div class="upg-name">' + esc(u.name) + ' <span class="hint">Lv.' + lv + '/' + u.maxLevel + '</span></div>' +
         '<div class="upg-desc">' + esc(u.desc) + '</div>' +
         '<div class="upg-lv">' + effect + '</div>' +
-        '<div class="pips">' + pips + '</div></div>' +
+        '<div class="pips' + (dense ? ' dense' : '') + '">' + pips + '</div></div>' +
         '<div class="upg-buy"><button class="btn small' + (afford && !maxed ? ' gold' : '') + '" data-action="buy-upgrade" data-id="' + u.id + '"' +
         (maxed || !afford ? ' disabled' : '') + '>' + (maxed ? 'MAX' : cur(u.currency) + ' ' + nf(cost)) + '</button></div>' +
         '</div>';
@@ -320,10 +353,25 @@
         if (ra !== rb) return rb - ra;
         return (state.collection[b.id].star || 1) - (state.collection[a.id].star || 1);
       });
+    var upgradable = owned.filter(function (c) {
+      var cost = E.starCost(state, c.id);
+      return cost !== null && state.mileage >= cost;
+    });
+    var chip = $('#starFilterChip');
+    if (chip) {
+      chip.classList.toggle('on', !!ui.starFilter);
+      chip.setAttribute('aria-pressed', ui.starFilter ? 'true' : 'false');
+      chip.innerHTML = (ui.starFilter ? '✓ 강화 가능만 보기' : '강화 가능만 보기') + ' <b>' + upgradable.length + '</b>';
+    }
+    var starHint = $('#starFilterHint');
+    if (starHint) starHint.textContent = '전체 ' + owned.length + '장 · 지금 바로 강화 가능 ' + upgradable.length + '장';
+    var shown = ui.starFilter ? upgradable : owned;
     if (!owned.length) {
       $('#starUpgrades').innerHTML = '<div class="empty-note">아직 보유한 카드가 없다. 카드팩을 먼저 열어 보자.</div>';
+    } else if (!shown.length) {
+      $('#starUpgrades').innerHTML = '<div class="empty-note">지금 마일리지로 바로 올릴 수 있는 카드가 없다. 마일리지를 더 모으거나 필터를 꺼 보자.</div>';
     } else {
-      $('#starUpgrades').innerHTML = owned.map(function (c) {
+      $('#starUpgrades').innerHTML = shown.map(function (c) {
         var entry = state.collection[c.id];
         var cost = E.starCost(state, c.id);
         var maxed = cost === null;
@@ -477,21 +525,52 @@
   function showReveal(result, title) {
     if (!result || !result.ok) return;
     var cards = result.cards;
+    // '✨ NEW X종 · R 이상 Y장' 핵심 요약: 새로 얻은 카드는 종류로, 고등급은 장수로 센다.
+    var newSet = {};
+    cards.forEach(function (c) { if (c.isNew) newSet[c.id] = true; });
+    var newSpecies = Object.keys(newSet).length;
+    function isCore(c) {
+      var r = E.getRarity(c.rarity);
+      return !!c.isNew || (r ? r.order >= 3 : false);
+    }
+    var highPlus = cards.filter(function (c) {
+      var r = E.getRarity(c.rarity);
+      return r ? r.order >= 3 : false;
+    }).length;
+    var coreCount = cards.filter(isCore).length;
+    // 10팩(50장)처럼 결과가 많으면 '핵심만 보기'로 열어 준다.
+    var canToggle = cards.length >= 20;
+    var mode = canToggle && coreCount > 0 && coreCount < cards.length ? 'core' : 'all';
+    ui.revealMode = mode;
+
     var nodes = cards.map(function (c, i) {
       var isEp = E.isEpic(c.rarity);
-      return '<div class="reveal-card' + (isEp ? ' epic' : '') + '" data-i="' + i + '">' +
+      return '<div class="reveal-card' + (isEp ? ' epic' : '') + '" data-i="' + i + '"' + (isCore(c) ? ' data-core="1"' : '') + '>' +
         '<div class="reveal-inner"><div class="reveal-face reveal-back"><span>🍺</span></div>' +
         '<div class="reveal-face reveal-front"><img src="' + c.art + '" alt="' + esc(c.name) + '" loading="lazy">' +
         (c.isNew ? '<span class="new">NEW</span>' : '<span class="dup">+✦' + c.duplicateMileage + '</span>') +
         '<span class="nm">' + esc(c.name) + '</span></div></div></div>';
     }).join('');
 
+    var filterRow = canToggle ? (
+      '<div class="reveal-filter">' +
+      '<button class="chip' + (mode === 'core' ? ' on' : '') + '" data-action="reveal-filter" data-mode="core">'
+        + '핵심만 보기 (NEW / R+) <b>' + coreCount + '</b></button>' +
+      '<button class="chip' + (mode === 'all' ? ' on' : '') + '" data-action="reveal-filter" data-mode="all">'
+        + '전체 보기 <b>' + cards.length + '</b></button>' +
+      '</div>'
+    ) : '';
+
     openModal(
+      '<div class="reveal-banner"><span class="rb-new">✨ NEW <b>' + newSpecies + '종</b></span>' +
+      '<span class="rb-high">R 이상 <b>' + highPlus + '장</b></span></div>' +
       '<div class="reveal-head"><h3>' + esc(title || '카드팩 개봉') + '</h3>' +
       '<p class="sub">' + cards.length + '장 · 새 카드 <b>' + result.newCount + '</b> · 에픽 이상 <b>' + (result.epicPlus || 0) + '</b></p></div>' +
-      '<div class="reveal-grid" id="revealGrid">' + nodes + '</div>' +
+      filterRow +
+      '<div class="reveal-grid' + (mode === 'core' ? ' core-only' : '') + '" id="revealGrid">' + nodes + '</div>' +
+      (canToggle && coreCount === 0 ? '<p class="reveal-empty-note">이번 팩에는 새 카드도 R 이상도 없다. <b>전체 보기</b>로 확인하자.</p>' : '') +
       '<div class="reveal-summary" id="revealSummary"></div>' +
-      '<div class="modal-actions"><button class="btn" data-action="reveal-skip">모두 보기</button>' +
+      '<div class="modal-actions"><button class="btn" data-action="reveal-skip">모두 펼치기</button>' +
       '<button class="btn gold" data-action="reveal-done">확인</button></div>'
     );
 
@@ -538,6 +617,18 @@
   function finishReveal() {
     if (ui._revealFinish) ui._revealFinish();
     ui._revealFinish = null;
+  }
+
+  // 10팩 결과의 '핵심만 보기(NEW / R+)' ↔ '전체 보기' 전환
+  function setRevealMode(mode) {
+    ui.revealMode = mode;
+    var grid = $('#revealGrid');
+    if (grid) grid.classList.toggle('core-only', mode === 'core');
+    Array.prototype.slice.call(modalRoot.querySelectorAll('.reveal-filter .chip')).forEach(function (b) {
+      b.classList.toggle('on', b.getAttribute('data-mode') === mode);
+    });
+    // 전체로 바꾸면 숨어 있던 카드까지 기다리지 않고 바로 넘긴다.
+    if (mode === 'all') finishReveal();
   }
 
   /* 완성 연출 */
@@ -786,6 +877,23 @@
       case 'reveal-skip':
         finishReveal();
         break;
+      case 'reveal-filter':
+        setRevealMode(el.getAttribute('data-mode') === 'core' ? 'core' : 'all');
+        break;
+      case 'toggle-star-filter':
+        ui.starFilter = !ui.starFilter;
+        renderUpgrade();
+        break;
+      case 'claim-quest': {
+        var qr = E.claimDailyQuest(state, id, Date.now());
+        if (!qr.ok) {
+          toast(qr.reason === 'claimed' ? '이미 받은 의뢰다' : '아직 의뢰를 끝내지 못했다');
+        } else {
+          toast('의뢰 완료 · ' + qr.name + (qr.text ? ' (' + qr.text + ')' : ''), 'gold');
+        }
+        save(); renderAll();
+        break;
+      }
       case 'reveal-done':
         closeModal();
         consumeRewards();
@@ -905,6 +1013,19 @@
         toast('자동 해금 · ' + s.name + ' 카드팩이 열렸다', 'gold');
       });
       ui.autoUnlockedOnLoad = null;
+      save();
+    }
+    // 예전 저장본으로 새 업적을 채운 채 열면, 그 자리에서 알려 준다.
+    if (ui.achievementsOnLoad && ui.achievementsOnLoad.length) {
+      ui.achievementsOnLoad.forEach(function (a, i) {
+        var parts = [];
+        if (a.reward.points) parts.push('◈ ' + nf(a.reward.points));
+        if (a.reward.mileage) parts.push('✦ ' + nf(a.reward.mileage));
+        setTimeout(function () {
+          toast('업적 달성 · ' + a.name + (parts.length ? ' (' + parts.join(' ') + ')' : ''), a.gold ? 'gold' : '');
+        }, 120 * i);
+      });
+      ui.achievementsOnLoad = null;
       save();
     }
     if (p && p.points > 0) {

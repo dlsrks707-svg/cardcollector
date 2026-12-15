@@ -135,7 +135,7 @@ test('카드팩: 해금한 산골마을 팩을 골라 열고, 신화(M)는 나�
     eq(c.seriesId, 'mountain_village', id + ' 은 산골마을 카드');
     ok(c.rarity !== 'M', 'M 카드 없음');
   });
-  ok(x.d.querySelector('#brandSub').textContent.indexOf('v1.1.1') >= 0, '버전 배지 v1.1.1');
+  ok(x.d.querySelector('#brandSub').textContent.indexOf('v1.2.0') >= 0, '버전 배지 v1.2.0');
   close(x);
   close(y);
 });
@@ -216,10 +216,11 @@ test('상점: 산골마을 50%를 모으면 어두운 깊은 숲(티어 2)이 �
   ok(btn, '어두운 깊은 숲 해금 버튼이 상점에 보여야 함');
   ok(!btn.disabled, '조건을 채웠으니 해금 가능');
   eq(btn.textContent.indexOf('2,400') >= 0, true, '해금 비용 ✦2,400');
+  var before = saved(x.w).mileage;
   btn.dispatchEvent(new x.w.MouseEvent('click', { bubbles: true }));
   var st = saved(x.w);
   ok(st.unlockedSeries.indexOf('dark_forest') >= 0, '해금됨');
-  eq(st.mileage, 5000 - 2400);
+  eq(st.mileage, before - 2400);
   click(x.w, '[data-action="tab"][data-tab="packs"]');
   eq(x.d.querySelectorAll('#packSeries .bookmark').length, 3, '해금한 팩 책갈피 3개');
   var pick = x.d.querySelector('[data-action="pack-series"][data-id="dark_forest"]');
@@ -265,10 +266,11 @@ test('상점: 어두운 깊은 숲 50%를 모으면 으스스한 공동묘지(�
   ok(btn, '으스스한 공동묘지 해금 버튼이 상점에 보여야 함');
   ok(!btn.disabled, '조건을 채웠으니 해금 가능');
   eq(btn.textContent.indexOf('2,800') >= 0, true, '해금 비용 ✦2,800');
+  var before = saved(x.w).mileage;
   btn.dispatchEvent(new x.w.MouseEvent('click', { bubbles: true }));
   var st = saved(x.w);
   ok(st.unlockedSeries.indexOf('spooky_graveyard') >= 0, '해금됨');
-  eq(st.mileage, 5000 - 2800);
+  eq(st.mileage, before - 2800);
   click(x.w, '[data-action="tab"][data-tab="packs"]');
   eq(x.d.querySelectorAll('#packSeries .bookmark').length, 4, '해금한 팩 책갈피 4개');
   var pick = x.d.querySelector('[data-action="pack-series"][data-id="spooky_graveyard"]');
@@ -352,10 +354,11 @@ test('상점: 공동묘지 50%를 모으면 미친박사의 연구실(티어 4)�
   ok(btn, '미친박사의 연구실 해금 버튼이 상점에 보여야 함');
   ok(!btn.disabled, '조건을 채웠으니 해금 가능');
   eq(btn.textContent.indexOf('3,600') >= 0, true, '해금 비용 ✦3,600');
+  var before = saved(x.w).mileage;
   btn.dispatchEvent(new x.w.MouseEvent('click', { bubbles: true }));
   var st = saved(x.w);
   ok(st.unlockedSeries.indexOf('mad_lab') >= 0, '해금됨');
-  eq(st.mileage, 6000 - 3600);
+  eq(st.mileage, before - 3600);
   click(x.w, '[data-action="tab"][data-tab="packs"]');
   eq(x.d.querySelectorAll('#packSeries .bookmark').length, 5, '해금한 팩 책갈피 5개');
   var pick = x.d.querySelector('[data-action="pack-series"][data-id="mad_lab"]');
@@ -508,12 +511,12 @@ test('카드팩: 가격 표시와 1팩 개봉, 새 카드 등록', function () {
   close(x);
 });
 
-test('업적 게시판: 6개 항목과 진행 바', function () {
+test('업적 게시판: 18개 항목과 진행 바', function () {
   var x = boot();
   click(x.w, '[data-action="tut-skip"]');
   click(x.w, '[data-action="tab"][data-tab="packs"]');
-  eq(x.d.querySelectorAll('#achList .ach').length, 6);
-  ok(x.d.querySelectorAll('#achList .ach-bar i').length === 6);
+  eq(x.d.querySelectorAll('#achList .ach').length, 18);
+  ok(x.d.querySelectorAll('#achList .ach-bar i').length === 18);
   close(x);
 });
 
@@ -646,7 +649,15 @@ test('탭: 4개 탭 화면과 홈이 각각 렌더링된다', function () {
   close(x);
 });
 
-test('카드 등급 연출: ★5 카드에 홀로그램 클래스가 붙는다', function () {
+test('카드 연출: ★5는 일러스트를 덮지 않고 금장 테두리만 쓴다', function () {
+  var css = fs.readFileSync(path.join(ASSETS, 'css', 'style.css'), 'utf8');
+  ok(css.indexOf('@keyframes holo') < 0, '홀로그램 애니메이션이 남아 있지 않다');
+  ok(!/\.card\[data-star="5"\]\s+\.card-art::before/.test(css), '★5 일러스트 위 오버레이가 없다');
+  var frameRule = css.slice(css.indexOf('.card[data-star="5"] .card-frame {'));
+  ok(frameRule.indexOf('border: 2px solid #f2c96c') >= 0, '금장 테두리 #f2c96c');
+  ok(css.indexOf('.card[data-star="5"] .card-frame::after') >= 0, '은은한 외곽 골드 글로우');
+  ok(css.indexOf('.card[data-star="3"] .card-art::before') >= 0, '★3·★4 은은한 광택은 유지');
+
   var x = boot();
   click(x.w, '[data-action="tut-skip"]');
   var st = saved(x.w);
@@ -750,6 +761,136 @@ test('자동 해금: 저장본에 조건이 갖춰져 있으면 앱을 열 때 �
   ok(y.d.querySelector('#toastRoot').textContent.indexOf('자동 해금') >= 0, '토스트 안내');
   click(y.w, '[data-action="tab"][data-tab="packs"]');
   ok(y.d.querySelector('[data-action="pack-series"][data-id="twisted_rift"]'), '팩 책갈피가 생겼다');
+  close(y);
+  close(x);
+});
+
+/* ---------- v1.2.0 신기능 ---------- */
+
+test('홈: 일일 선술집 의뢰 3종이 진행 바·수령 버튼과 함께 보인다', function () {
+  var x = boot();
+  click(x.w, '[data-action="tut-skip"]');
+  eq(x.d.querySelectorAll('#homeQuests .quest').length, 3, '의뢰 3종');
+  eq(x.d.querySelectorAll('#homeQuests .quest-bar i').length, 3, '진행 바 3개');
+  eq(x.d.querySelectorAll('#homeQuests .quest-prog').length, 3, '진행도 문구');
+  eq(x.d.querySelectorAll('#homeQuests [data-action="claim-quest"]').length, 0, '처음엔 수령 버튼이 없다');
+  ok(text(x.w, '#questDate').indexOf('-') > 0, '날짜 표시: ' + text(x.w, '#questDate'));
+  ok(x.d.querySelector('#homeQuests').textContent.indexOf('오늘의 시음') >= 0, '의뢰 이름');
+
+  var st = saved(x.w);
+  st.points = 100000;
+  var y = boot(JSON.stringify(st));
+  click(y.w, '[data-action="tab"][data-tab="packs"]');
+  for (var i = 0; i < 3; i++) {
+    click(y.w, '[data-action="open-pack"][data-multi="0"]');
+    click(y.w, '[data-action="reveal-done"]');
+  }
+  click(y.w, '[data-action="tab"][data-tab="home"]');
+  var taste = y.d.querySelector('#homeQuests [data-quest="taste"]');
+  ok(taste, '오늘의 시음 의뢰 카드');
+  ok(taste.textContent.indexOf('3 / 3') >= 0, '진행도 3 / 3: ' + taste.textContent);
+  var btn = taste.querySelector('[data-action="claim-quest"]');
+  ok(btn, '수령 버튼이 나타난다');
+  var before = saved(y.w).points;
+  btn.dispatchEvent(new y.w.MouseEvent('click', { bubbles: true }));
+  var after = saved(y.w);
+  eq(after.daily.questClaims.taste, true, '수령 기록');
+  var gained = after.points - before;
+  ok(gained >= 499 && gained <= 501, '포인트 500 보상: +' + gained);
+  var row = y.d.querySelector('#homeQuests [data-quest="taste"]');
+  ok(row.className.indexOf('claimed') >= 0, '수령 완료 표시');
+  eq(row.querySelectorAll('[data-action="claim-quest"]').length, 0, '수령 버튼이 사라진다');
+  ok(row.textContent.indexOf('수령 완료') >= 0, '수령 완료 문구');
+  close(y);
+  close(x);
+});
+
+test('카드팩: 10팩 결과 상단에 NEW·R 이상 요약과 핵심만 보기 토글이 있다', function () {
+  var x = boot();
+  click(x.w, '[data-action="tut-skip"]');
+  var st = saved(x.w);
+  st.points = 100000;
+  ['tom', 'goblin', 'adventurer'].forEach(function (id) {
+    st.collection[id] = { count: 1, star: 1, firstAt: 0 };
+  });
+  var y = boot(JSON.stringify(st));
+  click(y.w, '[data-action="tab"][data-tab="packs"]');
+  click(y.w, '[data-action="open-pack"][data-multi="1"]');
+  eq(y.d.querySelectorAll('.reveal-card').length, 50, '50장');
+  var banner = y.d.querySelector('.reveal-banner');
+  ok(banner, '핵심 요약 배너');
+  ok(/NEW\s*\d+종/.test(banner.textContent), 'NEW X종: ' + banner.textContent);
+  ok(/R 이상\s*\d+장/.test(banner.textContent), 'R 이상 Y장');
+  eq(y.d.querySelectorAll('.reveal-filter .chip').length, 2, '전환 토글 2개');
+  ok(y.d.querySelector('#revealGrid').className.indexOf('core-only') >= 0, '10팩은 핵심만 보기로 열린다');
+  var core = y.d.querySelectorAll('.reveal-card[data-core="1"]').length;
+  ok(core > 0 && core < 50, '핵심 카드만 남는다: ' + core);
+  // 전체 보기로 전환하면 숨어 있던 카드까지 바로 펼쳐진다
+  var allBtn = y.d.querySelector('.reveal-filter [data-mode="all"]');
+  allBtn.dispatchEvent(new y.w.MouseEvent('click', { bubbles: true }));
+  ok(y.d.querySelector('#revealGrid').className.indexOf('core-only') < 0, '전체 보기');
+  ok(y.d.querySelector('.reveal-filter [data-mode="all"]').className.indexOf('on') >= 0, '전체 보기 활성');
+  eq(y.d.querySelectorAll('.reveal-card.done').length, 50, '50장 모두 펼쳐짐');
+  // 다시 핵심만
+  var coreBtn = y.d.querySelector('.reveal-filter [data-mode="core"]');
+  coreBtn.dispatchEvent(new y.w.MouseEvent('click', { bubbles: true }));
+  ok(y.d.querySelector('#revealGrid').className.indexOf('core-only') >= 0, '다시 핵심만 보기');
+  ok(y.d.querySelector('.reveal-filter [data-mode="core"]').className.indexOf('on') >= 0, '핵심만 보기 활성');
+  close(y);
+  close(x);
+});
+
+test('업그레이드: 강화 가능만 보기 칩으로 지금 올릴 수 있는 카드만 모아 본다', function () {
+  var x = boot();
+  click(x.w, '[data-action="tut-pack"]');
+  click(x.w, '[data-action="reveal-skip"]');
+  click(x.w, '[data-action="reveal-done"]');
+  click(x.w, '[data-action="tut-skip"]');
+  var st = saved(x.w);
+  st.mileage = 500;
+  var y = boot(JSON.stringify(st));
+  click(y.w, '[data-action="tab"][data-tab="upgrade"]');
+  var eng = y.w.TavernEngine.createEngine(y.w.TAVERN_DATA);
+  var cur = saved(y.w);
+  var upgradable = Object.keys(cur.collection).filter(function (id) {
+    var c = eng.starCost(cur, id);
+    return c !== null && cur.mileage >= c;
+  }).length;
+  eq(y.d.querySelectorAll('#starUpgrades .star-row').length, 5, '전체 5장');
+  var chip = y.d.querySelector('#starFilterChip');
+  ok(chip, '필터 칩');
+  ok(upgradable > 0 && upgradable < 5, '일부만 걸러지는 조건: ' + upgradable);
+  ok(chip.textContent.indexOf(String(upgradable)) >= 0, '강화 가능 수 표시: ' + chip.textContent);
+  chip.dispatchEvent(new y.w.MouseEvent('click', { bubbles: true }));
+  eq(y.d.querySelectorAll('#starUpgrades .star-row').length, upgradable, '강화 가능한 카드만');
+  ok(y.d.querySelector('#starFilterChip').className.indexOf('on') >= 0, '활성 표시');
+  eq(y.d.querySelectorAll('#starUpgrades .star-row button:not([disabled])').length, upgradable, '모두 바로 강화 가능');
+  chip.dispatchEvent(new y.w.MouseEvent('click', { bubbles: true }));
+  eq(y.d.querySelectorAll('#starUpgrades .star-row').length, 5, '필터 해제하면 전체');
+  ok(y.d.querySelector('#starFilterChip').className.indexOf('on') < 0, '비활성 표시');
+  close(y);
+  close(x);
+});
+
+test('저장: 예전 저장본을 열면 이미 이룬 새 업적이 지급되고 게시판에 반영된다', function () {
+  var x = boot();
+  click(x.w, '[data-action="tut-skip"]');
+  var st = saved(x.w);
+  st.points = 100;
+  st.mileage = 0;
+  st.stats.packsOpened = 12;
+  x.w.TAVERN_DATA.cards.slice(0, 62).forEach(function (c) {
+    st.collection[c.id] = { count: 1, star: 1, firstAt: 0 };
+  });
+  delete st.achievements;
+  var y = boot(JSON.stringify(st));
+  var after = saved(y.w);
+  ok(after.achievements.uniq30, '고유 30종 업적 지급');
+  ok(after.achievements.uniq60, '고유 60종 업적 지급');
+  ok(after.points > 100, '보상 포인트 반영: ' + after.points);
+  click(y.w, '[data-action="tab"][data-tab="packs"]');
+  ok(y.d.querySelectorAll('#achList .ach.done').length >= 2, '게시판에 달성 표시');
+  ok(y.d.querySelector('#achCount').textContent.indexOf('/ 18') >= 0, '업적 18종 기준: ' + y.d.querySelector('#achCount').textContent);
   close(y);
   close(x);
 });

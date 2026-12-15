@@ -64,11 +64,62 @@ def validate_pack_costs(cards_data):
             )
 
 
+def validate_progression(config):
+    """업적·일일 의뢰가 엔진이 판정할 수 있는 형태인지 검사합니다.
+
+    - 업적 id 는 고유하고, type 은 engine.js 의 achievementProgress 가 아는 값이어야 합니다.
+    - 업적 보상은 포인트나 마일리지 중 하나 이상을 줘야 합니다.
+    - 일일 의뢰는 3종이고, type 은 engine.js 의 bumpQuest 가 세는 값이어야 합니다.
+    """
+    achievement_types = {
+        "packsOpened", "multiPacks", "seriesRate", "seriesComplete", "raceCollected",
+        "uniqueCards", "rarityCollected",
+    }
+    quest_types = {"packsOpened", "handwork", "market"}
+
+    achievements = config.get("achievements") or []
+    seen = set()
+    if len(achievements) != 18:
+        raise SystemExit(f"업적은 18종이어야 합니다(기존 6 + 신규 12). 현재 {len(achievements)}종")
+    for a in achievements:
+        aid = a.get("id")
+        if not aid or aid in seen:
+            raise SystemExit(f"업적 id 가 비었거나 중복입니다: {aid}")
+        seen.add(aid)
+        if a.get("type") not in achievement_types:
+            raise SystemExit(f"업적 {aid} 의 type '{a.get('type')}' 을 engine.js 가 판정하지 못합니다.")
+        if not isinstance(a.get("target"), (int, float)) or isinstance(a.get("target"), bool) or a["target"] <= 0:
+            raise SystemExit(f"업적 {aid} 의 target 이 양수가 아닙니다.")
+        if a.get("type") == "rarityCollected" and not a.get("rarity"):
+            raise SystemExit(f"업적 {aid} 는 rarityCollected 인데 rarity 가 없습니다.")
+        reward = a.get("reward") or {}
+        if not reward.get("points") and not reward.get("mileage"):
+            raise SystemExit(f"업적 {aid} 에 보상(points·mileage)이 없습니다.")
+
+    quests = config.get("dailyQuests") or []
+    if len(quests) != 3:
+        raise SystemExit(f"일일 의뢰는 3종이어야 합니다. 현재 {len(quests)}종")
+    qids = set()
+    for q in quests:
+        qid = q.get("id")
+        if not qid or qid in qids:
+            raise SystemExit(f"일일 의뢰 id 가 비었거나 중복입니다: {qid}")
+        qids.add(qid)
+        if q.get("type") not in quest_types:
+            raise SystemExit(f"일일 의뢰 {qid} 의 type '{q.get('type')}' 을 engine.js 가 세지 못합니다.")
+        if not isinstance(q.get("target"), int) or q["target"] <= 0:
+            raise SystemExit(f"일일 의뢰 {qid} 의 target 이 양의 정수가 아닙니다.")
+        reward = q.get("reward") or {}
+        if not reward.get("points") and not reward.get("mileage"):
+            raise SystemExit(f"일일 의뢰 {qid} 에 보상이 없습니다.")
+
+
 def main():
     config = read("config.json")
     cards_data = read("cards.json")
     validate_naming(config, cards_data)
     validate_pack_costs(cards_data)
+    validate_progression(config)
     payload = {
         "config": config,
         "races": cards_data["races"],

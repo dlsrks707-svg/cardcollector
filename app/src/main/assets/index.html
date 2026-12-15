@@ -15,7 +15,7 @@
       <span class="brand-mark" aria-hidden="true">🍺</span>
       <div class="brand-text">
         <h1>시작의 선술집</h1>
-        <p id="brandSub">양피지 대백과 · v1.1.1</p>
+        <p id="brandSub">양피지 대백과 · v1.2.0</p>
       </div>
     </button>
     <div class="wallet">
@@ -46,6 +46,11 @@
           <div id="offlineBanner"></div>
         </div>
         <div class="table-edge" aria-hidden="true"></div>
+      </div>
+
+      <div class="panel quest-panel">
+        <div class="panel-head"><h2>오늘의 선술집 의뢰</h2><span class="hint" id="questDate"></span></div>
+        <div class="quest-list" id="homeQuests"></div>
       </div>
 
       <div class="panel display-panel">
@@ -114,7 +119,10 @@
         <div id="commonUpgrades"></div>
       </div>
       <div class="panel">
-        <div class="panel-head"><h2>보유 카드 강화</h2><span class="hint">★3부터 광택, ★5에서 금박</span></div>
+        <div class="panel-head"><h2>보유 카드 강화</h2>
+          <button class="chip" id="starFilterChip" data-action="toggle-star-filter" aria-pressed="false">강화 가능만 보기</button>
+        </div>
+        <p class="hint" id="starFilterHint">★3부터 광택, ★5에서 금장</p>
         <div id="starUpgrades"></div>
       </div>
     </section>

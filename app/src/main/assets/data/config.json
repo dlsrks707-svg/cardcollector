@@ -47,8 +47,8 @@
   ],
   "upgrades": [
     {
-      "id": "host", "name": "선술집 호객", "currency": "points", "maxLevel": 10,
-      "desc": "초당 기본 방치 포인트 획득량 증가",
+      "id": "host", "name": "선술집 호객", "currency": "points", "maxLevel": 25,
+      "desc": "초당 기본 방치 포인트 획득량 증가 (Lv.25까지)",
       "perLevel": 0.6, "baseCost": 150, "costGrowth": 1.65, "icon": "🗣️"
     },
     {
@@ -78,7 +78,24 @@
     { "id": "elf1", "name": "숲의 손님", "desc": "엘프 카드 첫 수집", "type": "raceCollected", "race": "elf", "target": 1, "reward": { "mileage": 100 } },
     { "id": "half1", "name": "절반의 대백과", "desc": "어떤 시리즈 50% 수집", "type": "seriesRate", "target": 0.5, "reward": { "points": 400, "mileage": 40 } },
     { "id": "multi1", "name": "열 번의 촛불", "desc": "10팩 연속 뽑기 1회", "type": "multiPacks", "target": 1, "reward": { "mileage": 200 } },
-    { "id": "full1", "name": "금장의 주인", "desc": "어떤 시리즈 100% 완성", "type": "seriesComplete", "target": 1, "reward": { "mileage": 1000 }, "gold": true }
+    { "id": "full1", "name": "금장의 주인", "desc": "어떤 시리즈 100% 완성", "type": "seriesComplete", "target": 1, "reward": { "mileage": 1000 }, "gold": true },
+    { "id": "uniq30", "name": "견습 수집가", "desc": "도감에 고유 카드 30종 등록", "type": "uniqueCards", "target": 30, "reward": { "points": 800 } },
+    { "id": "uniq60", "name": "책장의 절반", "desc": "도감에 고유 카드 60종 등록", "type": "uniqueCards", "target": 60, "reward": { "points": 3000, "mileage": 300 } },
+    { "id": "uniq100", "name": "백 장의 대백과", "desc": "도감에 고유 카드 100종 등록", "type": "uniqueCards", "target": 100, "reward": { "points": 9000, "mileage": 900 } },
+    { "id": "uniq150", "name": "대백과의 수호자", "desc": "도감에 고유 카드 150종 등록", "type": "uniqueCards", "target": 150, "reward": { "points": 25000, "mileage": 2000 } },
+    { "id": "uniq212", "name": "전 종 완성", "desc": "도감 212종 전부 수집", "type": "uniqueCards", "target": 212, "reward": { "points": 80000, "mileage": 8000 }, "gold": true },
+    { "id": "series3", "name": "세 개의 금장", "desc": "시리즈 3개 100% 완성", "type": "seriesComplete", "target": 3, "reward": { "mileage": 3000 }, "gold": true },
+    { "id": "series5", "name": "다섯 개의 금장", "desc": "시리즈 5개 100% 완성", "type": "seriesComplete", "target": 5, "reward": { "mileage": 6000 }, "gold": true },
+    { "id": "series10", "name": "올 마스터", "desc": "시리즈 10개 전부 100% 완성", "type": "seriesComplete", "target": 10, "reward": { "mileage": 15000 }, "gold": true },
+    { "id": "packs50", "name": "오십 번의 손길", "desc": "카드팩 50회 개봉", "type": "packsOpened", "target": 50, "reward": { "points": 2500, "mileage": 250 } },
+    { "id": "packs200", "name": "이백 번의 촛불", "desc": "카드팩 200회 개봉", "type": "packsOpened", "target": 200, "reward": { "points": 20000, "mileage": 1500 } },
+    { "id": "multi10", "name": "열 번의 연속", "desc": "10팩 연속 뽑기 10회", "type": "multiPacks", "target": 10, "reward": { "mileage": 1000 } },
+    { "id": "mythic1", "name": "신화의 첫 조우", "desc": "신화(M) 등급 카드 첫 수집", "type": "rarityCollected", "rarity": "M", "target": 1, "reward": { "points": 30000, "mileage": 3000 }, "gold": true }
+  ],
+  "dailyQuests": [
+    { "id": "taste", "name": "오늘의 시음", "desc": "카드팩 3회 개봉", "icon": "🍺", "type": "packsOpened", "target": 3, "reward": { "points": 500 } },
+    { "id": "handwork", "name": "장인의 손길", "desc": "카드 성급 강화 또는 공용 업그레이드 1회", "icon": "🛠️", "type": "handwork", "target": 1, "reward": { "mileage": 60 } },
+    { "id": "patrol", "name": "암시장 순찰", "desc": "암시장 방문·구매·새로고침 1회", "icon": "🕵️", "type": "market", "target": 1, "reward": { "mileage": 40 } }
   ],
   "market": {
     "slotCountMin": 3,

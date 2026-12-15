@@ -60,6 +60,7 @@
     var upgradeById = {};
     upgrades.forEach(function (u) { upgradeById[u.id] = u; });
     var achievements = config.achievements || [];
+    var dailyQuests = config.dailyQuests || [];
     var market = config.market || {};
     var opts = options || {};
     var rnd = opts.rnd || Math.random;
@@ -100,7 +101,7 @@
         upgrades: {},
         master: {},
         achievements: {},
-        daily: { date: dateKey(t), freePacksUsed: 0, freeRefreshesUsed: 0, paidRefreshes: 0 },
+        daily: { date: dateKey(t), freePacksUsed: 0, freeRefreshesUsed: 0, paidRefreshes: 0, quests: {}, questClaims: {} },
         market: { slots: [], generatedAt: 0, nextAutoAt: 0 },
         pendingOffline: null,
         stats: { pulls: 0, packsOpened: 0, multiPacksOpened: 0, byRarity: {}, pointsEarned: 0, jackpots: 0, mileageEarned: 0, mileageSpent: 0, pointsSpent: 0 },
@@ -121,6 +122,13 @@
       if (!state.master || typeof state.master !== 'object') state.master = {};
       if (!state.achievements || typeof state.achievements !== 'object') state.achievements = {};
       if (!state.daily || typeof state.daily !== 'object') state.daily = base.daily;
+      if (!state.daily.quests || typeof state.daily.quests !== 'object') state.daily.quests = {};
+      if (!state.daily.questClaims || typeof state.daily.questClaims !== 'object') state.daily.questClaims = {};
+      if (state.daily.date !== dateKey(isNum(now) ? now : nowFn())) {
+        // 날짜가 바뀐 저장본: 일일 의뢰 진행도·수령 기록도 함께 초기화한다.
+        state.daily.quests = {};
+        state.daily.questClaims = {};
+      }
       if (!state.market || typeof state.market !== 'object') state.market = base.market;
       if (!Array.isArray(state.market.slots)) state.market.slots = [];
       if (!state.stats || typeof state.stats !== 'object') state.stats = base.stats;
@@ -537,6 +545,7 @@
       }
       state.stats.packsOpened += packs;
       if (multi) state.stats.multiPacksOpened += 1;
+      bumpQuest(state, 'packsOpened', packs);
       var masters = checkMaster(state);
       var unlocked = checkAchievements(state);
       return {
@@ -581,6 +590,7 @@
         results.push(grantCard(state, card, false));
       });
       state.stats.packsOpened += 1;
+      bumpQuest(state, 'packsOpened', 1);
       state.tutorialDone = true;
       state.tutorialStep = 0;
       var tutMasters = checkMaster(state);
@@ -595,10 +605,93 @@
     function ensureDaily(state, now) {
       var t = isNum(now) ? now : nowFn();
       var key = dateKey(t);
-      if (state.daily.date !== key) {
-        state.daily = { date: key, freePacksUsed: 0, freeRefreshesUsed: 0, paidRefreshes: 0 };
+      if (!state.daily || typeof state.daily !== 'object') {
+        state.daily = { date: key, freePacksUsed: 0, freeRefreshesUsed: 0, paidRefreshes: 0, quests: {}, questClaims: {} };
       }
+      if (state.daily.date !== key) {
+        state.daily = { date: key, freePacksUsed: 0, freeRefreshesUsed: 0, paidRefreshes: 0, quests: {}, questClaims: {} };
+      }
+      if (!state.daily.quests || typeof state.daily.quests !== 'object') state.daily.quests = {};
+      if (!state.daily.questClaims || typeof state.daily.questClaims !== 'object') state.daily.questClaims = {};
       return state.daily;
+    }
+
+    /* ---------- 일일 선술집 의뢰 ---------- */
+
+    function findQuest(questId) {
+      for (var i = 0; i < dailyQuests.length; i++) {
+        if (dailyQuests[i].id === questId) return dailyQuests[i];
+      }
+      return null;
+    }
+
+    // 진행도 누적. target 에서 멈추고, 오늘 날짜가 아니면 먼저 초기화한다.
+    function bumpQuest(state, type, amount, now) {
+      if (!dailyQuests.length || !type) return;
+      ensureDaily(state, now);
+      var list = dailyQuests.filter(function (q) { return q.type === type; });
+      list.forEach(function (q) {
+        var cur = state.daily.quests[q.id] || 0;
+        state.daily.quests[q.id] = Math.min(q.target, cur + (amount || 0));
+      });
+    }
+
+    function questProgress(state, quest, now) {
+      var daily = ensureDaily(state, now);
+      var cur = daily.quests[quest.id] || 0;
+      return {
+        cur: Math.min(quest.target, Math.max(0, cur)),
+        target: quest.target,
+        rate: quest.target > 0 ? Math.min(1, cur / quest.target) : 1
+      };
+    }
+
+    function questRewardText(reward) {
+      var parts = [];
+      if (reward && reward.points) parts.push('◈ ' + reward.points);
+      if (reward && reward.mileage) parts.push('✦ ' + reward.mileage);
+      return parts.join(' · ');
+    }
+
+    // 홈 화면이 그리는 의뢰 3종. 매일 자정(로컬 날짜 변경)에 진행도가 0으로 돌아간다.
+    function dailyQuestInfo(state, now) {
+      var daily = ensureDaily(state, now);
+      return {
+        date: daily.date,
+        quests: dailyQuests.map(function (q) {
+          var p = questProgress(state, q, now);
+          return {
+            id: q.id, name: q.name, desc: q.desc, icon: q.icon || '📜', type: q.type,
+            target: q.target, cur: p.cur, rate: p.rate,
+            done: p.cur >= q.target,
+            claimed: !!daily.questClaims[q.id],
+            canClaim: p.cur >= q.target && !daily.questClaims[q.id],
+            reward: q.reward || {},
+            rewardText: questRewardText(q.reward)
+          };
+        })
+      };
+    }
+
+    // 수령은 하루에 한 번씩만. 보상은 업적과 같은 방식으로 바로 지급한다.
+    function claimDailyQuest(state, questId, now) {
+      ensureDaily(state, now);
+      var q = findQuest(questId);
+      if (!q) return { ok: false, reason: 'unknown' };
+      var p = questProgress(state, q, now);
+      if (p.cur < q.target) return { ok: false, reason: 'progress', cur: p.cur, target: q.target };
+      if (state.daily.questClaims[q.id]) return { ok: false, reason: 'claimed' };
+      state.daily.questClaims[q.id] = true;
+      var rw = q.reward || {};
+      if (rw.points) { state.points += rw.points; state.stats.pointsEarned += rw.points; }
+      if (rw.mileage) addMileage(state, rw.mileage);
+      return { ok: true, id: q.id, name: q.name, reward: rw, text: questRewardText(rw) };
+    }
+
+    // 상점 탭을 열었을 때 한 번 부른다(방문도 '암시장 순찰'로 친다).
+    function noteMarketVisit(state, now) {
+      bumpQuest(state, 'market', 1, now);
+      return dailyQuestInfo(state, now);
     }
 
     function freePacksLeft(state, now) {
@@ -633,6 +726,7 @@
         if (card) results.push(grantCard(state, card, false));
       }
       state.stats.packsOpened += 1;
+      bumpQuest(state, 'packsOpened', 1, now);
       var dailyMasters = checkMaster(state);
       return {
         ok: true, cards: results, achievements: checkAchievements(state), masters: dailyMasters,
@@ -665,6 +759,7 @@
       if (state.mileage < cost) return { ok: false, reason: 'mileage', need: cost };
       var refund = spendMileage(state, cost);
       e.star += 1;
+      bumpQuest(state, 'handwork', 1);
       return { ok: true, star: e.star, cost: cost, refund: refund, multiplier: starMul(state, cardId) };
     }
 
@@ -686,6 +781,7 @@
       if (u.currency === 'mileage') { state.mileage -= cost; state.stats.mileageSpent += cost; }
       else { state.points -= cost; state.stats.pointsSpent += cost; }
       state.upgrades[id] = upgradeLevel(state, id) + 1;
+      bumpQuest(state, 'handwork', 1);
       return { ok: true, level: state.upgrades[id], cost: cost };
     }
 
@@ -761,6 +857,15 @@
         case 'multiPacks': return { cur: state.stats.multiPacksOpened, target: a.target };
         case 'seriesRate': return { cur: maxRate, target: a.target, pct: true };
         case 'seriesComplete': return { cur: Object.keys(state.master).length, target: a.target };
+        case 'uniqueCards': return { cur: Object.keys(state.collection).length, target: a.target };
+        case 'rarityCollected': {
+          var sameRarity = 0;
+          Object.keys(state.collection).forEach(function (id) {
+            var c = cardById[id];
+            if (c && c.rarity === a.rarity) sameRarity += 1;
+          });
+          return { cur: sameRarity, target: a.target };
+        }
         case 'raceCollected': {
           var owned = 0;
           Object.keys(state.collection).forEach(function (id) {
@@ -934,6 +1039,7 @@
       if (info.freeLeft > 0) {
         state.daily.freeRefreshesUsed += 1;
         generateMarket(state, t);
+        bumpQuest(state, 'market', 1, t);
         return { ok: true, free: true, price: 0 };
       }
       if (info.paidLeft <= 0) return { ok: false, reason: 'limit' };
@@ -941,6 +1047,7 @@
       var refreshRefund = spendMileage(state, info.paidCost);
       state.daily.paidRefreshes += 1;
       generateMarket(state, t);
+      bumpQuest(state, 'market', 1, t);
       return { ok: true, free: false, price: info.paidCost, refund: refreshRefund };
     }
 
@@ -954,6 +1061,7 @@
       var res = grantCard(state, card, false);
       res.price = item.price;
       state.market.slots.splice(index, 1);
+      bumpQuest(state, 'market', 1);
       var masters = checkMaster(state);
       return {
         ok: true, card: res, price: item.price, refund: marketRefund,
@@ -995,6 +1103,8 @@
       costDiscount: costDiscount, openPack: openPack, openTutorialPack: openTutorialPack,
       openDailyPack: openDailyPack, dailyInfo: dailyInfo, freePacksLeft: freePacksLeft,
       dailyPackSize: dailyPackSize, dailyPackBonus: dailyPackBonus,
+      dailyQuests: dailyQuests, dailyQuestInfo: dailyQuestInfo, claimDailyQuest: claimDailyQuest,
+      questProgress: questProgress, noteMarketVisit: noteMarketVisit, bumpQuest: bumpQuest,
       starCost: starCost, starMul: starMul, upgradeStar: upgradeStar,
       upgradeCostOf: upgradeCostOf, buyUpgrade: buyUpgrade, upgradeLevel: upgradeLevel,
       seriesStats: seriesStats, checkMaster: checkMaster, masterList: masterList, encyclopediaMultiplier: encyclopediaMultiplier,

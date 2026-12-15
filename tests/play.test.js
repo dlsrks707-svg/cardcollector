@@ -150,6 +150,54 @@ try {
     checkInvariants(s.id + ' 팩', clean);
   });
 
+  // 9) v1.2.0 — 일일 선술집 의뢰: 세 가지 행동으로 모두 달성하고 하루 한 번만 수령한다
+  var qs = engine.defaultState(now);
+  qs.points = 1e6;
+  qs.mileage = 1e6;
+  for (var qp = 0; qp < 3; qp++) engine.openPack(qs, 'tavern_of_beginnings', {});
+  var questCard = Object.keys(qs.collection)[0];
+  eq(engine.upgradeStar(qs, questCard).ok, true, '의뢰용 성급 강화');
+  engine.noteMarketVisit(qs, now);
+  var qi = engine.dailyQuestInfo(qs, now);
+  eq(qi.quests.length, 3, '의뢰 3종');
+  qi.quests.forEach(function (q) {
+    ok(q.done, q.id + ' 달성: ' + q.cur + '/' + q.target);
+    eq(q.canClaim, true, q.id + ' 수령 가능');
+  });
+  var claimedQuests = 0;
+  qi.quests.forEach(function (q) { if (engine.claimDailyQuest(qs, q.id, now).ok) claimedQuests += 1; });
+  eq(claimedQuests, 3, '3종 모두 수령');
+  eq(engine.claimDailyQuest(qs, 'taste', now).reason, 'claimed', '같은 의뢰는 다시 못 받는다');
+  checkInvariants('의뢰', qs);
+  var nextDayInfo = engine.dailyQuestInfo(qs, now + 24 * 3600 * 1000);
+  nextDayInfo.quests.forEach(function (q) {
+    eq(q.cur, 0, '다음 날 진행도 초기화: ' + q.id);
+    eq(q.claimed, false, '다음 날 수령 기록 초기화: ' + q.id);
+  });
+
+  // 10) v1.2.0 — 후반 밸런스: 선술집 호객 Lv.25와 신규 업적이 긴 플레이 데이터로도 안전하다
+  var balance = engine.defaultState(now);
+  balance.points = 1e9;
+  for (var hl = 0; hl < 25; hl++) eq(engine.buyUpgrade(balance, 'host').ok, true, '호객 Lv.' + (hl + 1));
+  eq(engine.upgradeLevel(balance, 'host'), 25);
+  eq(engine.buyUpgrade(balance, 'host').reason, 'max');
+  ok(isFinite(engine.pointsPerSecond(balance)), 'Lv.25 적립량이 유효');
+  var veteran = engine.defaultState(now);
+  DATA.cards.forEach(function (c) { veteran.collection[c.id] = { count: 1, star: 1 }; });
+  veteran.stats.packsOpened = 250;
+  veteran.stats.multiPacksOpened = 12;
+  engine.checkMaster(veteran, now);
+  eq(Object.keys(veteran.master).length, 10, '10개 시리즈 마스터');
+  var lateAch = engine.checkAchievements(veteran, now).map(function (u) { return u.id; });
+  ['uniq30', 'uniq60', 'uniq100', 'uniq150', 'uniq212', 'series3', 'series5', 'series10', 'packs50', 'packs200', 'multi10']
+    .forEach(function (id) {
+      ok(lateAch.indexOf(id) >= 0, '후반 업적 지급: ' + id);
+    });
+  checkInvariants('후반 업적', veteran);
+  ok(engine.encyclopediaMultiplier(veteran) >= 1.99, '도감 누적 배율이 상한까지 오른다: ' + engine.encyclopediaMultiplier(veteran));
+  eq(DATA.config.achievements.length, 18, '업적 18종');
+  checkInvariants('후반', balance);
+
   console.log('ok   장기 플레이 시뮬레이션 통과 (뽑기 ' + pulls + '장, 팩 ' + st.stats.packsOpened + '회, 잭팟 ' + st.stats.jackpots + '회)');
   passed = 1;
 } catch (err) {

@@ -63,14 +63,14 @@ class MainActivityLaunchTest {
         assertTrue(Build.VERSION.SDK_INT >= 24)
     }
 
-    /** APK 버전이 1.1.1 인지 (사용자가 설치한 버전을 확인할 수 있는 값) */
+    /** APK 버전이 1.2.0 인지 (사용자가 설치한 버전을 확인할 수 있는 값) */
     @Test
-    fun versionNameIsOneOneOne() {
+    fun versionNameIsOneTwoZero() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val activity = controller.get()
         val info = activity.packageManager.getPackageInfo(activity.packageName, 0)
-        assertEquals("1.1.1", info.versionName)
-        assertEquals(9, info.versionCode)
+        assertEquals("1.2.0", info.versionName)
+        assertEquals(10, info.versionCode)
         controller.pause().resume().stop().destroy()
     }
 
@@ -141,6 +141,13 @@ class MainActivityLaunchTest {
         assertTrue("신규 시리즈가 데이터에 있어야 합니다", data.contains("spirit_tree") && data.contains("golden_pantheon"))
         assertTrue("자동 해금 조건이 데이터에 있어야 합니다", data.contains("autoUnlock"))
         assertTrue("신 종족 특성이 있어야 합니다", data.contains("신의 가호"))
+        assertTrue("일일 선술집 의뢰 3종이 데이터에 있어야 합니다", data.contains("dailyQuests") && data.contains("오늘의 시음") && data.contains("암시장 순찰"))
+        assertTrue("중·후반 업적(고유 카드·신화 수집)이 데이터에 있어야 합니다", data.contains("uniqueCards") && data.contains("rarityCollected"))
+
+        val css = assets.open("css/style.css").bufferedReader().use { it.readText() }
+        assertTrue("★5 금장 테두리가 있어야 합니다", css.contains("border: 2px solid #f2c96c"))
+        assertTrue("일러스트를 덮는 홀로그램 효과가 없어야 합니다", !css.contains("@keyframes holo"))
+        assertTrue("일일 의뢰·필터 UI 스타일이 있어야 합니다", css.contains(".quest") && css.contains(".reveal-filter"))
 
         val cards = assets.list("cards") ?: emptyArray()
         assertEquals("카드 일러스트 212장이 있어야 합니다", 212, cards.size)
