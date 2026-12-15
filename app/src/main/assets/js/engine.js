@@ -495,8 +495,15 @@
       return clamp(dwarf + mart * 0, 0, econ.martDiscountCap);
     }
 
-    function packPrice(state, multi) {
-      var base = econ.packCostPoints * (multi ? econ.multiPackPacks : 1);
+    // 시리즈별 1팩 비용. seriesId 가 없으면 config 의 기본값(econ.packCostPoints)을 쓴다.
+    function seriesPackCost(seriesId) {
+      var s = seriesId ? seriesById[seriesId] : null;
+      var cost = s && s.packCostPoints;
+      return (typeof cost === 'number' && cost > 0) ? cost : econ.packCostPoints;
+    }
+
+    function packPrice(state, multi, seriesId) {
+      var base = seriesPackCost(seriesId) * (multi ? econ.multiPackPacks : 1);
       if (multi) base *= (1 - econ.multiPackDiscount);
       var seal = upgradeById.seal;
       var sealOff = seal ? Math.min(seal.cap || 0.2, seal.perLevel * upgradeLevel(state, 'seal')) : 0;
@@ -504,7 +511,7 @@
       return Math.max(1, Math.round(total));
     }
 
-    function canAffordPack(state, multi) { return state.points >= packPrice(state, multi); }
+    function canAffordPack(state, multi, seriesId) { return state.points >= packPrice(state, multi, seriesId); }
 
     // 팩 한 번 개봉. multi=true 면 10팩(50장)을 한 번에 뽑는다.
     function openPack(state, seriesId, o) {
@@ -513,7 +520,7 @@
       var sid = seriesId || (state.unlockedSeries[0]);
       if (state.unlockedSeries.indexOf(sid) < 0) return { ok: false, reason: 'locked' };
       if (!cardsOfSeries(sid).length) return { ok: false, reason: 'no-cards' };
-      var price = packPrice(state, multi);
+      var price = packPrice(state, multi, sid);
       if (state.points < price) return { ok: false, reason: 'points', need: price };
       state.points -= price;
       state.stats.pointsSpent += price;
@@ -984,7 +991,8 @@
       raceValue: raceValue, raceRaw: raceRaw, traitSummary: traitSummary, raceInfo: raceInfo,
       seriesRaw: seriesRaw, seriesTraitValue: seriesTraitValue, seriesTraitSummary: seriesTraitSummary,
       rarityWeights: rarityWeights, rarityWeightsFor: rarityWeightsFor, rollRarity: rollRarity, cardForRarity: cardForRarity,
-      packPrice: packPrice, costDiscount: costDiscount, openPack: openPack, openTutorialPack: openTutorialPack,
+      packPrice: packPrice, seriesPackCost: seriesPackCost, canAffordPack: canAffordPack,
+      costDiscount: costDiscount, openPack: openPack, openTutorialPack: openTutorialPack,
       openDailyPack: openDailyPack, dailyInfo: dailyInfo, freePacksLeft: freePacksLeft,
       dailyPackSize: dailyPackSize, dailyPackBonus: dailyPackBonus,
       starCost: starCost, starMul: starMul, upgradeStar: upgradeStar,

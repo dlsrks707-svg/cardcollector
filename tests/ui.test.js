@@ -135,7 +135,48 @@ test('카드팩: 해금한 산골마을 팩을 골라 열고, 신화(M)는 나�
     eq(c.seriesId, 'mountain_village', id + ' 은 산골마을 카드');
     ok(c.rarity !== 'M', 'M 카드 없음');
   });
-  ok(x.d.querySelector('#brandSub').textContent.indexOf('v1.1.0') >= 0, '버전 배지 v1.1.0');
+  ok(x.d.querySelector('#brandSub').textContent.indexOf('v1.1.1') >= 0, '버전 배지 v1.1.1');
+  close(x);
+  close(y);
+});
+
+test('카드팩: 시리즈를 바꾸면 1팩·10팩 가격 태그와 버튼 활성화가 그 시리즈 가격으로 바뀐다', function () {
+  var y = boot();
+  click(y.w, '[data-action="tut-skip"]');
+  var save = JSON.parse(saveWithMountain(y.w));
+  save.points = 1000;
+  save.unlockedSeries.push('dark_forest');
+  var x = boot(JSON.stringify(save));
+  click(x.w, '[data-action="tab"][data-tab="packs"]');
+
+  function prices() {
+    return Array.prototype.map.call(x.d.querySelectorAll('#packHero .price-tag b'), function (b) {
+      return b.textContent.replace(/[^0-9]/g, '');
+    }).join('/');
+  }
+  function pick(id) {
+    var b = x.d.querySelector('[data-action="pack-series"][data-id="' + id + '"]');
+    ok(b, id + ' 책갈피');
+    b.dispatchEvent(new x.w.MouseEvent('click', { bubbles: true }));
+  }
+
+  // 시작의 선술집: 1팩 100 · 10팩(5% 할인) 950
+  eq(prices(), '100/950');
+  // 산골마을: 1팩 250 · 10팩 2,375
+  pick('mountain_village');
+  eq(prices(), '250/2375');
+  // 어두운 깊은 숲: 1팩 600 · 10팩 5,700 — 1,000 포인트로는 10팩 버튼이 잠긴다.
+  pick('dark_forest');
+  eq(prices(), '600/5700');
+  eq(x.d.querySelector('[data-action="open-pack"][data-multi="0"]').disabled, false, '1팩은 살 수 있다');
+  eq(x.d.querySelector('[data-action="open-pack"][data-multi="1"]').disabled, true, '10팩은 잠긴다');
+
+  // 실제 개봉도 표시된 그 가격으로 차감된다.
+  click(x.w, '[data-action="open-pack"][data-multi="0"]');
+  eq(x.d.querySelectorAll('.reveal-card').length, 5);
+  click(x.w, '[data-action="reveal-skip"]');
+  click(x.w, '[data-action="reveal-done"]');
+  eq(saved(x.w).stats.pointsSpent, 600, '어두운 깊은 숲 1팩 가격 600 차감');
   close(x);
   close(y);
 });

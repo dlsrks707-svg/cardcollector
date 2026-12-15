@@ -44,10 +44,31 @@ def validate_naming(config, cards_data):
             print(f"참고: {card['id']} 는 {card['rarity']} 카드이며 직함형 이름입니다. R 이상 네임드 카드만 고유 이름을 씁니다.")
 
 
+def validate_pack_costs(cards_data):
+    """시리즈별 카드팩 비용을 검사합니다.
+
+    - 모든 시리즈는 1팩 가격 `packCostPoints`(양의 정수)를 가져야 합니다.
+    - 티어가 높은 시리즈일수록 1팩 가격이 비싸야 합니다(같은 값은 허용).
+    """
+    series = cards_data["series"]
+    for s in series:
+        cost = s.get("packCostPoints")
+        if not isinstance(cost, int) or isinstance(cost, bool) or cost <= 0:
+            raise SystemExit(f"팩 비용 오류: {s['id']} 시리즈에 양의 정수 packCostPoints 가 없습니다.")
+    ordered = sorted(series, key=lambda s: s["tier"])
+    for prev, cur in zip(ordered, ordered[1:]):
+        if cur["packCostPoints"] < prev["packCostPoints"]:
+            raise SystemExit(
+                f"팩 비용 오류: 티어 {cur['tier']} {cur['id']}({cur['packCostPoints']}) 가 "
+                f"티어 {prev['tier']} {prev['id']}({prev['packCostPoints']}) 보다 싸면 안 됩니다."
+            )
+
+
 def main():
     config = read("config.json")
     cards_data = read("cards.json")
     validate_naming(config, cards_data)
+    validate_pack_costs(cards_data)
     payload = {
         "config": config,
         "races": cards_data["races"],

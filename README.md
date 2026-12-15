@@ -4,7 +4,7 @@
 전투·덱 편성·패배가 없고, 팩을 열어 도감을 채우는 것 자체가 보상입니다.
 
 - 기획서: `downloads/중세선술집_카드수집게임_기획서_v1.3.md` (v1.3 확정 사양 기준)
-- 패키지: `com.dlsrks707.taverncard` · versionCode 8 / versionName 1.1.0
+- 패키지: `com.dlsrks707.taverncard` · versionCode 9 / versionName 1.1.1
 - SDK: compileSdk 34 / minSdk 24 / targetSdk 34 · 권한 없음(완전 오프라인)
 - APK: `apk/cardcollector.apk` (동일 파일: `apk/tavern-card-game.apk`)
 
@@ -232,12 +232,36 @@
 - 화면: 상점 `미확인 카드팩`은 구매 버튼 대신 **`조건 달성 시 자동 해금` 배지 + 현재 달성도**(`2/3장 수집`, `마스터 1/3개`)와 진행 바를 보여 주고, 도감 자물쇠(`🔓 ???`)를 누르면 같은 조건·달성도가 나옵니다. 열리는 순간 골드 토스트로 알립니다.
 - 카드 이름은 해금 전까지 숨기고, 남은 카드 수만 알려 줍니다.
 
-## 7. 구현된 기능 (기획서 v1.3)
+## 7. 시리즈 티어별 카드팩 비용 (A안, v1.1.1)
+
+지금까지 모든 시리즈의 팩이 똑같이 `◈ 100` 이었습니다. v1.1.1부터는 **티어가 높은 시리즈일수록 1팩이 비쌉니다.**
+값은 `cards.json` 의 각 `series` 항목에 들어 있는 `packCostPoints` 하나로 정해지고, `engine.js` 가 그 시리즈 팩을 열 때 그 값을 씁니다.
+
+| 티어 | 시리즈 | 1팩(5장) | 10팩(50장, 5% 할인) |
+| --- | --- | --- | --- |
+| 0 | 시작의 선술집 `tavern_of_beginnings` | ◈ 100 | ◈ 950 |
+| 1 | 산골마을 `mountain_village` | ◈ 250 | ◈ 2,375 |
+| 2 | 어두운 깊은 숲 `dark_forest` | ◈ 600 | ◈ 5,700 |
+| 3 | 으스스한 공동묘지 `spooky_graveyard` | ◈ 1,500 | ◈ 14,250 |
+| 4 | 시끌벅적 미친박사의 연구실 `mad_lab` | ◈ 3,500 | ◈ 33,250 |
+| 5 | 정령의 고대 신목 `spirit_tree` | ◈ 8,000 | ◈ 76,000 |
+| 6 | 심연의 마왕성 `demon_castle` | ◈ 18,000 | ◈ 171,000 |
+| 7 | 천공의 성역 `celestial_sanctuary` | ◈ 40,000 | ◈ 380,000 |
+| 8 | 뒤틀린 차원의 틈 `twisted_rift` | ◈ 80,000 | ◈ 760,000 |
+| 9 | 신들의 황금 신전 `golden_pantheon` | ◈ 150,000 | ◈ 1,425,000 |
+
+- `engine.js`: `packPrice(state, multi, seriesId)` · `canAffordPack(state, multi, seriesId)` · `openPack()` 이 그 시리즈의 `packCostPoints` 를 기본가로 씁니다. 시리즈 id 가 없거나 데이터에 값이 없으면 `config.json` 의 `economy.packCostPoints`(100)로 돌아갑니다.
+- 기존 할인은 그대로 곱해집니다: 10팩 묶음 5% · `seal`(황금 인장) 최대 20% · 드워프 `비용 할인`(`costDiscount`).
+- 화면(`app.js` 의 `renderPacks()`): 고른 시리즈의 1팩·10팩 가격을 표시하고, 그 가격을 기준으로 개봉 버튼을 잠급니다. 책갈피로 시리즈를 바꾸면 가격 태그도 함께 바뀝니다.
+- `tools/build_data.py` 가 모든 시리즈에 양의 정수 `packCostPoints` 가 있는지, 티어가 높은 시리즈가 더 싸지 않은지 검사하고 어긋나면 빌드를 멈춥니다.
+- 새 시리즈를 넣을 때는 `series` 항목에 `"packCostPoints": 값` 을 함께 넣으세요. 빠지면 엔진 기본값 100으로 열립니다.
+
+## 8. 구현된 기능 (기획서 v1.3)
 
 - **튜토리얼**: 첫 실행 시 톰이 확정 5장 팩을 건네고, 뽑기 → 도감 → 방치 포인트 → 상점/업그레이드를 4단계(30초 내외)로 안내한 뒤 자유 플레이. 건너뛰기 가능.
 - **하단 4탭**: 카드팩 · 도감 · 업그레이드 · 상점. 홈(선술집 탁자)은 상단 제목을 누르면 돌아옵니다.
 - **홈**: 촛불·나무 탁자·양피지 분위기, 초당 포인트 적립, 오프라인 보상 정산/수령, 대표 카드 1~3장 진열, 종족·시리즈 특성 현황, 금장 인장.
-- **카드팩**: 해금한 시리즈 책갈피 선택, 1팩(5장) / 10팩 연속(50장, 에픽 이상 보너스 + 행운의 촛불 영향), 에픽 이상 강조 연출, 일일 무료 팩, 수집 업적 게시판(6종).
+- **카드팩**: 해금한 시리즈 책갈피 선택, 시리즈 티어별 1팩 가격(1팩(5장) / 10팩 연속(50장, 에픽 이상 보너스 + 행운의 촛불 영향)), 에픽 이상 강조 연출, 일일 무료 팩, 수집 업적 게시판(6종).
 - **도감**: 시리즈 책갈피 + 미확인 팩 자물쇠/힌트, 미보유 실루엣(???), 카드 상세(확대 일러스트·성급·종족 로어·카드 로어·한 줄 대사·누적 획득·특성 기여·진열 버튼), 수집률/마스터 보너스 미리보기, 시리즈 특성 표시.
 - **업그레이드**: 카드 성급 ★1~★5(★3 광택, ★5 금박·홀로그램), 공용 업그레이드 5종.
 - **상점**: 미확인 카드팩 해금(조건·마일리지, 자동 해금 팩은 달성도 표시), 암시장 3~4칸(자동 갱신 + 하루 1회 무료 수동, 이후 마일리지 최대 5회), 상인의 비법 3종.
@@ -245,13 +269,13 @@
 - **마스터 보너스**: 시리즈 100% 완성 시 ① 종족 특성 영구 ×2.0 ② 대백과 누적 +10% ③ 칭호·금장. 데이터 확장으로 100%가 깨져도 회수되지 않습니다.
 - **확률표**: N 45 / C 28 / UC 15 / R 7 / SR 3.2 / EP 1.3 / L 0.45 / M 0.05 (합 100.00). M이 없는 팩은 존재 등급만으로 재정규화.
 
-## 8. 데이터 확장 방법
+## 9. 데이터 확장 방법
 
 카드·시리즈·확률·업그레이드는 JSON만 고치면 됩니다. 코드 수정은 필요 없습니다.
 
 1. `app/src/main/assets/data/cards.json`
    - `cards`에 카드 추가(`seriesId`, `race`, `rarity`, `art`, `lore`, `quote`, `named`)
-   - `series`에 시리즈 추가(`id`, `name`, `tier`, `master`, 스타트 팩이면 `startPack: true`, 시리즈 특성이 있으면 `trait`)
+   - `series`에 시리즈 추가(`id`, `name`, `tier`, `packCostPoints`, `master`, 스타트 팩이면 `startPack: true`, 시리즈 특성이 있으면 `trait`)
    - `futureSeries`의 해금 조건은 `unlock.series` + `rate`, 또는 `autoUnlock`(위 6장 참고)
 2. `app/src/main/assets/data/config.json` — 등급 확률표·경제 수치·업그레이드·업적·암시장 규칙·카드 명명 규칙(`naming`)
 3. `python3 tools/build_data.py` — JSON을 앱이 읽는 `assets/js/data.js`로 묶음
@@ -267,7 +291,7 @@
 - 데이터 표기: `cards.json`의 `series.startPack`, 각 카드의 `named`(고유 이름 여부)와 `config.json`의 `naming`으로 표현합니다.
 - 검증: `python3 tools/build_data.py`가 규칙 위반 시 빌드를 중단하고, `node tests/engine.test.js`가 같은 규칙을 확인합니다. 스타트 팩의 마스코트 '톰'(인간·L)은 고유 이름을 가진 예외 카드입니다.
 
-## 9. 폴더 구조
+## 10. 폴더 구조
 
 ```
 tavern-card-game/
@@ -292,7 +316,7 @@ tavern-card-game/
 └─ ci/build-apk.yml                  # GitHub App workflows 권한이 없어 .github/ 밖에 보관
 ```
 
-## 10. 빌드와 검증
+## 11. 빌드와 검증
 
 ```bash
 export JAVA_HOME=/workspace/.build/jdk-17.0.21.1+2
@@ -300,20 +324,20 @@ export GRADLE_USER_HOME=/workspace/.build/gradle-home
 ./gradlew --offline lintDebug testDebugUnitTest assembleDebug
 ```
 
-| 검증 | 결과 (v1.0.6) |
+| 검증 | 결과 (v1.1.1) |
 | --- | --- |
-| 게임 로직 단위 테스트 (`tests/engine.test.js`) | 86 통과 (신규 5개 시리즈·12종족·자동 해금·신화 M·정령/신/이계 특성 포함) |
-| 화면(jsdom) 테스트 (`tests/ui.test.js`) | 31 통과 (자동 해금 배지·도감 힌트·저장본 해금 토스트 포함) |
-| 장기 플레이 시뮬레이션 (`tests/play.test.js`) | 1 통과 (4,830장 뽑기) |
+| 게임 로직 단위 테스트 (`tests/engine.test.js`) | 90 통과 (시리즈 티어별 1팩 가격·시리즈별 차감·필요 금액·할인 적용 포함) |
+| 화면(jsdom) 테스트 (`tests/ui.test.js`) | 32 통과 (시리즈를 바꾸면 가격 태그·버튼 활성화가 바뀌는지 포함) |
+| 장기 플레이 시뮬레이션 (`tests/play.test.js`) | 1 통과 (4,830장 뽑기 · 10개 시리즈 팩 가격·차감 검증) |
 | Robolectric (API 24/34, 화면·캐시·권한·assets·버전) | 8 통과 |
-| `lintDebug` | 오류 0건 |
+| `lintDebug` | 오류 0건 (경고 1건: WebViewApiAvailability) |
 | `assembleDebug` | 성공 |
-| `aapt2 dump badging` | package/버전(8 / 1.1.0)/minSdk 24/targetSdk 34 확인 |
+| `aapt2 dump badging` | package/버전(9 / 1.1.1)/minSdk 24/targetSdk 34 확인 |
 | `apksigner verify` | v2 서명 검증 통과 (debug key) |
 
-APK: 11,960,422 bytes · SHA-256 `8154e9f181001799857f074467970244929699a068a17ccb2360341963abe942`
+APK: 11,960,738 bytes · SHA-256 `df20560440da4237e8aeec952f23f1d3ec5cd1a89025979c2ad14c0bccc2c2e5`
 
-## 11. 알려진 제약
+## 12. 알려진 제약
 
 - 디버그 키로 서명된 APK입니다. 개인 설치에는 문제없지만 플레이 스토어 업로드에는 릴리스 키스토어로 다시 서명해야 합니다.
 - 실기기 설치·플레이 확인은 아직 하지 않았습니다(작업 환경에 안드로이드 기기 없음). 화면은 jsdom + Robolectric으로 구조·동작을 검증했습니다.

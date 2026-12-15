@@ -63,14 +63,14 @@ class MainActivityLaunchTest {
         assertTrue(Build.VERSION.SDK_INT >= 24)
     }
 
-    /** APK 버전이 1.1.0 인지 (사용자가 설치한 버전을 확인할 수 있는 값) */
+    /** APK 버전이 1.1.1 인지 (사용자가 설치한 버전을 확인할 수 있는 값) */
     @Test
-    fun versionNameIsOneOneZero() {
+    fun versionNameIsOneOneOne() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val activity = controller.get()
         val info = activity.packageManager.getPackageInfo(activity.packageName, 0)
-        assertEquals("1.1.0", info.versionName)
-        assertEquals(8, info.versionCode)
+        assertEquals("1.1.1", info.versionName)
+        assertEquals(9, info.versionCode)
         controller.pause().resume().stop().destroy()
     }
 

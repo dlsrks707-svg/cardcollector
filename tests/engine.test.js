@@ -712,7 +712,7 @@ test('확률: 시리즈에 없는 등급이 뽑히면 가장 가까운 등급 �
 test('카드팩: 1팩은 5장이고 새 카드는 도감에 등록된다', function () {
   var f = fresh({ seed: 11 });
   f.state.points = 1000;
-  var price = f.engine.packPrice(f.state, false);
+  var price = f.engine.packPrice(f.state, false, 'tavern_of_beginnings');
   var r = f.engine.openPack(f.state, 'tavern_of_beginnings', { multi: false });
   eq(r.ok, true);
   eq(r.cards.length, 5);
@@ -782,7 +782,92 @@ test('비용: 황금 인장 할인은 20%에서 멈춘다', function () {
 
 test('비용: 10팩은 묶음 할인이 붙는다', function () {
   var f = fresh();
-  eq(f.engine.packPrice(f.state, true), Math.round(1000 * 0.95));
+  eq(f.engine.packPrice(f.state, true, 'tavern_of_beginnings'), Math.round(1000 * 0.95));
+});
+
+test('비용: 시리즈 티어별 1팩 기본가가 정해져 있고 모르는 시리즈는 기본값으로 돌아간다', function () {
+  var f = fresh();
+  var expected = {
+    tavern_of_beginnings: 100, mountain_village: 250, dark_forest: 600, spooky_graveyard: 1500,
+    mad_lab: 3500, spirit_tree: 8000, demon_castle: 18000, celestial_sanctuary: 40000,
+    twisted_rift: 80000, golden_pantheon: 150000
+  };
+  var fromJson = {};
+  CARDS_JSON.series.forEach(function (s) { fromJson[s.id] = s.packCostPoints; });
+  Object.keys(expected).forEach(function (id) {
+    eq(f.engine.getSeries(id).packCostPoints, expected[id], id + ' 데이터 값');
+    eq(fromJson[id], expected[id], id + ' cards.json 원본 값');
+    eq(f.engine.seriesPackCost(id), expected[id], id + ' 1팩 기본가');
+    eq(f.engine.packPrice(f.state, false, id), expected[id], id + ' 할인 없을 때 1팩 가격');
+  });
+  // data.js 와 JSON 원본이 같은 값을 쓴다.
+  DATA.series.forEach(function (s) { eq(s.packCostPoints, fromJson[s.id], s.id + ' JSON 일치'); });
+  // 티어가 높을수록 비싸다.
+  var ordered = DATA.series.slice().sort(function (a, b) { return a.tier - b.tier; });
+  ordered.forEach(function (s, i) {
+    if (i) ok(s.packCostPoints >= ordered[i - 1].packCostPoints, s.id + ' 가 아래 티어보다 싸지 않다');
+  });
+  // 시리즈를 모르거나 넘기지 않으면 config 기본값(econ.packCostPoints)을 쓴다.
+  eq(f.engine.seriesPackCost('no_such_series'), f.engine.econ.packCostPoints);
+  eq(f.engine.seriesPackCost(), f.engine.econ.packCostPoints);
+  eq(f.engine.packPrice(f.state, false), 100);
+});
+
+test('카드팩: 비싼 시리즈 팩은 그 시리즈 가격으로 차감된다', function () {
+  var f = fresh({ seed: 21 });
+  f.state.unlockedSeries.push('golden_pantheon');
+  f.state.points = 200000;
+  var r = f.engine.openPack(f.state, 'golden_pantheon', { multi: false });
+  eq(r.ok, true);
+  eq(r.price, 150000);
+  eq(f.state.points, 50000);
+  eq(f.state.stats.pointsSpent, 150000);
+  eq(r.cards.length, 5);
+  r.cards.forEach(function (c) { eq(f.engine.getCard(c.id).seriesId, 'golden_pantheon'); });
+  // 포인트가 모자라면 열리지 않고 필요한 금액을 알려 준다.
+  var before = f.state.points;
+  eq(f.engine.canAffordPack(f.state, false, 'golden_pantheon'), false, '1팩은 아직 못 산다');
+  var poor = f.engine.openPack(f.state, 'golden_pantheon', { multi: false });
+  eq(poor.ok, false);
+  eq(poor.reason, 'points');
+  eq(poor.need, 150000);
+  eq(f.state.points, before, '실패하면 포인트가 그대로다');
+  eq(f.state.stats.packsOpened, 1, '실패한 개봉은 기록되지 않는다');
+});
+
+test('카드팩: 10팩 연속도 시리즈 가격 × 10 × 묶음 할인으로 계산된다', function () {
+  var f = fresh({ seed: 22 });
+  f.state.unlockedSeries.push('mountain_village');
+  f.state.points = 10000;
+  var multiPrice = f.engine.packPrice(f.state, true, 'mountain_village');
+  eq(multiPrice, Math.round(250 * 10 * (1 - f.engine.econ.multiPackDiscount)));
+  eq(f.engine.canAffordPack(f.state, true, 'mountain_village'), true);
+  var pointsBefore = f.state.points;
+  var spentBefore = f.state.stats.pointsSpent;
+  var r = f.engine.openPack(f.state, 'mountain_village', { multi: true });
+  eq(r.ok, true);
+  eq(r.price, multiPrice);
+  eq(f.state.stats.pointsSpent - spentBefore, multiPrice, '시리즈 가격만큼 차감');
+  var reward = r.achievements.reduce(function (a, x) { return a + ((x.reward && x.reward.points) || 0); }, 0);
+  eq(f.state.points, pointsBefore - multiPrice + reward, '가격만큼 줄고 업적 보상은 따로 더해진다');
+  eq(r.cards.length, 50);
+  // 같은 포인트로는 산골마을 10팩은 되지만 황금 신전 1팩은 안 된다.
+  var g = fresh();
+  g.state.unlockedSeries.push('golden_pantheon');
+  g.state.points = 10000;
+  eq(g.engine.canAffordPack(g.state, true, 'mountain_village'), true);
+  eq(g.engine.canAffordPack(g.state, false, 'golden_pantheon'), false);
+});
+
+test('비용: 드워프·황금 인장 할인은 시리즈 기본가에 곱해진다', function () {
+  var f = fresh();
+  own(f.engine, f.state, 'dwarf'); // UC 20pt → 5%
+  eq(f.engine.packPrice(f.state, false, 'dark_forest'), 570);
+  eq(f.engine.packPrice(f.state, false, 'golden_pantheon'), Math.round(150000 * 0.95));
+  var g = fresh();
+  g.state.upgrades.seal = 10; // 상한 20%
+  near(g.engine.packPrice(g.state, false, 'spooky_graveyard'), 1500 * 0.8, 0.5);
+  eq(g.engine.packPrice(g.state, true, 'spooky_graveyard'), Math.round(1500 * 10 * 0.95 * 0.8));
 });
 
 test('튜토리얼: 확정 5장을 주고 다시 줄 수 없다', function () {

@@ -10,7 +10,7 @@
   if (!DATA) return;
   var E = window.TavernEngine.createEngine(DATA);
   var SAVE_KEY = DATA.config.saveKey || 'tavern.save.v1';
-  var APP_VERSION = '1.1.0';
+  var APP_VERSION = '1.1.1';
 
   var $ = function (sel) { return document.querySelector(sel); };
   var modalRoot = $('#modalRoot');
@@ -200,8 +200,8 @@
       return '<button class="bookmark' + (u.id === sid ? ' active' : '') + '" data-action="pack-series" data-id="' + u.id + '">' +
         (state.master[u.id] ? '<span class="gold-dot">❖</span> ' : '') + esc(u.name) + '</button>';
     }).join('');
-    var price1 = E.packPrice(state, false);
-    var price10 = E.packPrice(state, true);
+    var price1 = E.packPrice(state, false, sid);
+    var price10 = E.packPrice(state, true, sid);
     var candleLv = E.upgradeLevel(state, 'candle');
     var bonusPct = Math.round((DATA.config.economy.multiPackEpicBonus + 0.05 * candleLv) * 100);
     $('#packHero').innerHTML = s ? (

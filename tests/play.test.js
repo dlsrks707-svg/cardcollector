@@ -23,15 +23,16 @@ var now = new Date(2026, 11, 13, 20, 0, 0).getTime();
 var engine = E.createEngine(DATA, { rnd: E.mulberry32(777), now: function () { return now; } });
 var st = engine.defaultState(now);
 
-function checkInvariants(label) {
-  ok(isFinite(st.points) && st.points >= 0, label + ': 포인트가 유효 (' + st.points + ')');
-  ok(isFinite(st.mileage) && st.mileage >= 0, label + ': 마일리지가 유효 (' + st.mileage + ')');
-  Object.keys(st.collection).forEach(function (id) {
-    var e = st.collection[id];
+function checkInvariants(label, target) {
+  var s = target || st;
+  ok(isFinite(s.points) && s.points >= 0, label + ': 포인트가 유효 (' + s.points + ')');
+  ok(isFinite(s.mileage) && s.mileage >= 0, label + ': 마일리지가 유효 (' + s.mileage + ')');
+  Object.keys(s.collection).forEach(function (id) {
+    var e = s.collection[id];
     ok(e.count >= 1 && e.count === Math.floor(e.count), label + ': ' + id + ' 획득 수 유효');
     ok(e.star >= 1 && e.star <= 5, label + ': ' + id + ' 성급 범위');
   });
-  ok(st.displayed.length <= 3, label + ': 진열 3장 이하');
+  ok(s.displayed.length <= 3, label + ': 진열 3장 이하');
 }
 
 try {
@@ -121,6 +122,33 @@ try {
   ok(pend.points > 0, '오프라인 보상');
   engine.claimOffline(loaded);
   checkInvariants('오프라인');
+
+  // 8) 시리즈 티어별 팩 비용: 각 시리즈 팩이 자기 가격으로만 열린다
+  var seriesTiers = DATA.series.slice().sort(function (a, b) { return a.tier - b.tier; });
+  eq(seriesTiers.length, 10, '시리즈 10개');
+  var prevCost = 0;
+  seriesTiers.forEach(function (s) {
+    ok(s.packCostPoints > 0, s.id + ': 1팩 가격이 있다');
+    ok(s.packCostPoints > prevCost, s.id + ': 티어 ' + s.tier + ' 가격이 아래 티어보다 비싸다');
+    prevCost = s.packCostPoints;
+    // 카드가 없는 상태에서 확인해야 할인 카드의 영향을 받지 않는다.
+    var clean = engine.defaultState(now);
+    clean.unlockedSeries = [s.id];
+    eq(engine.packPrice(clean, false, s.id), s.packCostPoints, s.id + ': 1팩 가격');
+    eq(engine.packPrice(clean, true, s.id), Math.round(s.packCostPoints * 10 * (1 - engine.econ.multiPackDiscount)), s.id + ': 10팩 가격');
+    clean.points = s.packCostPoints - 1;
+    eq(engine.canAffordPack(clean, false, s.id), false, s.id + ': 1포인트 모자라면 못 산다');
+    var poor = engine.openPack(clean, s.id, {});
+    eq(poor.ok, false, s.id + ': 포인트 부족으로 안 열린다');
+    eq(poor.need, s.packCostPoints, s.id + ': 필요한 금액');
+    clean.points = s.packCostPoints;
+    var spent = clean.stats.pointsSpent;
+    var op = engine.openPack(clean, s.id, {});
+    eq(op.ok, true, s.id + ': 열린다');
+    eq(clean.stats.pointsSpent - spent, s.packCostPoints, s.id + ': 가격만큼 차감');
+    eq(op.cards.length, 5, s.id + ': 5장');
+    checkInvariants(s.id + ' 팩', clean);
+  });
 
   console.log('ok   장기 플레이 시뮬레이션 통과 (뽑기 ' + pulls + '장, 팩 ' + st.stats.packsOpened + '회, 잭팟 ' + st.stats.jackpots + '회)');
   passed = 1;
