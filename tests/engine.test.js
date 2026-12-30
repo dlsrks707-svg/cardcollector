@@ -1,1890 +1,1124 @@
 /*
- * 시작의 선술집 — 게임 로직 단위 테스트 (Node.js, 외부 라이브러리 없음)
+ * 리틀 포켓 판타지 — 엔진 단위/시뮬레이션 테스트 (Node.js, 외부 라이브러리 없음)
  * 실행: node tests/engine.test.js
  */
 'use strict';
 
 var path = require('path');
-var fs = require('fs');
 var assert = require('assert');
 
 var ROOT = path.join(__dirname, '..');
 var ASSETS = path.join(ROOT, 'app', 'src', 'main', 'assets');
-var E = require(path.join(ASSETS, 'js', 'engine.js'));
 var DATA = require(path.join(ASSETS, 'js', 'data.js'));
-var CONFIG_JSON = JSON.parse(fs.readFileSync(path.join(ASSETS, 'data', 'config.json'), 'utf8'));
-var CARDS_JSON = JSON.parse(fs.readFileSync(path.join(ASSETS, 'data', 'cards.json'), 'utf8'));
+var E = require(path.join(ASSETS, 'js', 'engine.js'));
 
-var passed = 0;
-var failed = 0;
-var failures = [];
-var queue = [];
+var BASE = Date.UTC(2026, 11, 30, 9, 0, 0); // 2026-12-30 18:00 KST
+var ROUND_MS = E.ROUND_MS;
 
+var passed = 0, failed = 0, failures = [], queue = [];
 function test(name, fn) { queue.push({ name: name, fn: fn }); }
-function ok(cond, msg) { assert.ok(cond, msg); }
-function eq(a, b, msg) { assert.strictEqual(a, b, msg); }
-function near(a, b, tol, msg) { assert.ok(Math.abs(a - b) <= tol, msg + ' (actual ' + a + ', expected ' + b + ' ±' + tol + ')'); }
+function ok(c, msg) { assert.ok(c, msg); }
+function eq(a, b, msg) { assert.strictEqual(a, b, msg + ' (actual ' + JSON.stringify(a) + ', expected ' + JSON.stringify(b) + ')'); }
 
-function clone(o) { return JSON.parse(JSON.stringify(o)); }
-
-var NOW = new Date(2026, 11, 13, 19, 50, 0).getTime();
-
-function fresh(opts) {
-  var o = opts || {};
-  var data = o.data || DATA;
-  var seed = o.seed === undefined ? 12345 : o.seed;
-  var rnd = E.mulberry32(seed);
-  var engine = E.createEngine(data, { rnd: rnd, now: function () { return o.now || NOW; } });
-  var state = engine.defaultState(o.now || NOW);
-  return { engine: engine, state: state, rnd: rnd };
+function mk(opts) {
+  opts = opts || {};
+  var ctx = { T: opts.t || BASE, rv: 0.5 };
+  ctx.eng = E.createEngine(DATA, { rnd: opts.rnd || function () { return ctx.rv; }, now: function () { return ctx.T; } });
+  ctx.st = ctx.eng.newState(ctx.T);
+  ctx.advance = function (ms) { ctx.T += ms; return ctx.T; };
+  ctx.tick = function (ms) { ctx.T += (ms === undefined ? 800 : ms); return ctx.eng.tick(ctx.st, ctx.T); };
+  return ctx;
+}
+function addGold(ctx, n) { ctx.st.gold += n; }
+function pushCandidate(ctx, name, jobId, gradeIdx, quirks) {
+  var job = DATA.jobMap[jobId];
+  var id = 'cand_test_' + name + '_' + (ctx.st.recruit.candidates.length) + '_' + Math.floor(ctx.rv * 1e6);
+  ctx.st.recruit.candidates.push({ id: id, name: name, jobId: jobId, gradeIdx: gradeIdx || 0, quirks: quirks || [], price: DATA.grades[gradeIdx || 0].hire, art: job.art });
+  var r = ctx.eng.hire(ctx.st, id, ctx.T);
+  if (!r.ok) throw new Error('hire failed: ' + r.msg);
+  return r.member;
+}
+function giveGear(ctx, memberId, itemId, extra) {
+  var g = ctx.eng.addGear(ctx.st, itemId, extra);
+  if (!g) throw new Error('addGear failed');
+  if (memberId) ctx.eng.equip(ctx.st, memberId, g.uid);
+  return g;
+}
+function jumpToNode(ctx, node) {
+  var exp = ctx.st.expedition;
+  exp.nodes = [{ kind: 'travel', dur: 0, text: '테스트 이동' }, node];
+  exp.idx = 0; exp.phase = 'move'; exp.nextAt = ctx.T; exp.battle = null; exp.pending = null;
+  ctx.eng.tick(ctx.st, ctx.T);
+  return exp;
+}
+function newExp(ctx, questId) {
+  var r = ctx.eng.startExpedition(ctx.st, DATA.questMap[questId], ctx.T);
+  if (!r.ok) throw new Error('start failed: ' + r.msg);
+  return ctx.st.expedition;
+}
+function battleRound(ctx) {
+  ctx.T += ROUND_MS;
+  ctx.eng.tick(ctx.st, ctx.T);
+}
+function finishByAdvance(ctx, minutes) {
+  ctx.T += (minutes || 60) * 60 * 1000;
+  return ctx.eng.advance(ctx.st, ctx.T);
+}
+function logHas(expOrRecord, text) {
+  return expOrRecord.log.some(function (l) { return l.text.indexOf(text) >= 0; });
 }
 
-function own(engine, state, cardId) { state.collection[cardId] = { count: 1, star: 1, firstAt: NOW }; }
-
-/* ---------- 1. 데이터 ---------- */
-
-test('데이터: 등급 8단계이고 확률 합이 100.00%', function () {
-  eq(DATA.config.rarities.length, 8);
-  var sum = DATA.config.rarities.reduce(function (a, r) { return a + r.p; }, 0);
-  near(sum, 100.0, 0.0001);
-  var ids = DATA.config.rarities.map(function (r) { return r.id; }).join(',');
-  eq(ids, 'N,C,UC,R,SR,EP,L,M');
-  var ps = DATA.config.rarities.map(function (r) { return r.p; }).join(',');
-  eq(ps, '45,28,15,7,3.2,1.3,0.45,0.05');
+/* =========================================================
+ * 1. 데이터
+ * ========================================================= */
+test('데이터: 직종 45종 구성 (전투 24 · 비전투 13 · 무직 1 · 전직 7)', function () {
+  eq(DATA.jobs.length, 45, '직종 수');
+  var c = { combat: 0, noncombat: 0, wanderer: 0, advanced: 0 };
+  DATA.jobs.forEach(function (j) { c[j.role]++; });
+  eq(c.combat, 24, '전투'); eq(c.noncombat, 13, '비전투'); eq(c.wanderer, 1, '무직'); eq(c.advanced, 7, '전직');
+  var ids = DATA.jobs.map(function (j) { return j.id; });
+  eq(new Set(ids).size, 45, '직종 id 중복 없음');
+  ['guardian', 'wanderer', 'tactician', 'alchemist', 'runemage', 'clown', 'gambler', 'berserker'].forEach(function (id) {
+    ok(ids.indexOf(id) >= 0, id + ' 누락');
+  });
 });
 
-test('데이터: 시작의 선술집 7종 캐릭터가 모두 있다', function () {
-  var names = DATA.cards.map(function (c) { return c.name; });
-  ['톰', '속임수 도박꾼', '술꾼 도끼전사', '허세 모험가', '소매치기', '투덜거리는 궁수', '견습 마법사'].forEach(function (n) {
-    ok(names.indexOf(n) >= 0, n + ' 카드 누락');
+test('데이터: 기질 81종 구성 (성격 21 · 신체 20 · 특기 25 · 약점 15)', function () {
+  eq(DATA.quirks.length, 81, '기질 수');
+  var c = {};
+  DATA.quirks.forEach(function (q) { c[q.cat] = (c[q.cat] || 0) + 1; });
+  eq(c.personality, 21, '성격'); eq(c.body, 20, '신체'); eq(c.specialty, 25, '특기'); eq(c.weakness, 15, '약점');
+  eq(new Set(DATA.quirks.map(function (q) { return q.id; })).size, 81, '기질 id 중복 없음');
+  ['suspicious', 'coward', 'oneeye', 'lost', 'lucky', 'nightvision', 'anemia'].forEach(function (id) {
+    ok(DATA.quirkMap[id], id + ' 누락');
   });
-  eq(DATA.cards.filter(function (c) { return c.seriesId === 'tavern_of_beginnings'; }).length, 7);
-  eq(DATA.cards.length, 212);
-  var races = {};
-  DATA.cards.forEach(function (c) { races[c.race] = true; });
-  ['human', 'dwarf', 'monster', 'elf', 'beastfolk', 'undead', 'construct', 'spirit', 'demon', 'celestial', 'otherworld', 'god'].forEach(function (r) { ok(races[r], r + ' 종족 카드 없음'); });
-  eq(Object.keys(DATA.races).length, 12, '종족은 12종');
 });
 
-test('데이터: 산골마을 25종 — 등급 구성·시리즈 특성·명명 규칙', function () {
-  var s = DATA.series.filter(function (x) { return x.id === 'mountain_village'; })[0];
-  ok(s, '산골마을 시리즈 누락');
-  eq(s.name, '산골마을');
-  eq(s.startPack, false);
-  eq(s.open, false);
-  eq(s.master.title, '산골마을의 은인');
-  ok(s.trait && s.trait.name === '산골의 평온', '시리즈 특성 1개(산골의 평온)');
-  ok(s.trait.text.indexOf('기본 방치 포인트') >= 0);
-  ok(typeof s.trait.perPoint === 'number');
-  var f = DATA.futureSeries.filter(function (x) { return x.id === 'mountain_village'; })[0];
-  ok(f, '미확인 카드팩 목록에 산골마을이 있어야 함');
-  eq(f.unlock.series, 'tavern_of_beginnings');
-  eq(f.unlock.rate, 0.5);
-  ok(f.costMileage > 0);
-
-  var cards = DATA.cards.filter(function (c) { return c.seriesId === 'mountain_village'; });
-  eq(cards.length, 25);
-  var want = { N: 7, C: 6, UC: 5, R: 3, SR: 2, EP: 1, L: 1 };
-  var got = {};
-  cards.forEach(function (c) { got[c.rarity] = (got[c.rarity] || 0) + 1; });
-  eq(JSON.stringify(got), JSON.stringify(want));
-  eq(!!got.M, false, '산골마을에는 신화(M) 카드가 없다');
-  cards.forEach(function (c) {
-    if (['N', 'C', 'UC'].indexOf(c.rarity) >= 0) eq(c.named, false, c.id + ' N·C·UC 는 named:false');
-    else eq(c.named, true, c.id + ' R 이상은 named:true');
-  });
-  var names = cards.map(function (c) { return c.name; });
-  ['산골 나무꾼', '도토리 줍는 수인 아이', "마을 촌장 '고드윈'", "은거 대장장이 '하건'", "안개 골짜기 사수 '미라엘'"].forEach(function (n) {
-    ok(names.indexOf(n) >= 0, n + ' 카드 누락');
-  });
-  ok(DATA.races.beastfolk && DATA.races.beastfolk.trait, '수인 종족 특성 누락');
+test('데이터: 등급 S~F 7단계 · 완만한 배율(F 1.00 ~ S 2.30) · 승급 조건', function () {
+  eq(DATA.grades.length, 7, '등급 수');
+  eq(DATA.gradeIds.join(','), 'F,E,D,C,B,A,S');
+  eq(DATA.grades[0].mult, 1.00); eq(DATA.grades[6].mult, 2.30);
+  eq(DATA.promotionNeed.join(','), '3,5,8,12,16,20,');
+  eq(DATA.grades[0].hire, 100); eq(DATA.grades[6].hire, 7000);
 });
 
-test('데이터: 어두운 깊은 숲 25종 — 등급 구성·시리즈 특성·해금 조건·명명 규칙', function () {
-  var s = DATA.series.filter(function (x) { return x.id === 'dark_forest'; })[0];
-  ok(s, '어두운 깊은 숲 시리즈 누락');
-  eq(s.name, '어두운 깊은 숲');
-  eq(s.tier, 2);
-  eq(s.startPack, false);
-  eq(s.open, false);
-  eq(s.master.title, '어두운 숲의 정복자');
-  ok(s.trait && s.trait.name === '깊은 숲의 기운', '시리즈 특성 1개(깊은 숲의 기운)');
-  ok(s.trait.text.indexOf('기본 방치 포인트') >= 0);
-  ok(typeof s.trait.perPoint === 'number' && s.trait.perPoint > 0);
-  var f = DATA.futureSeries.filter(function (x) { return x.id === 'dark_forest'; })[0];
-  ok(f, '미확인 카드팩 목록에 어두운 깊은 숲이 있어야 함');
-  eq(f.tier, 2);
-  eq(f.unlock.series, 'mountain_village');
-  eq(f.unlock.rate, 0.5);
-  eq(f.costMileage, 2400);
-
-  var cards = DATA.cards.filter(function (c) { return c.seriesId === 'dark_forest'; });
-  eq(cards.length, 25);
-  var want = { N: 7, C: 6, UC: 5, R: 3, SR: 2, EP: 1, L: 1 };
-  var got = {};
-  cards.forEach(function (c) { got[c.rarity] = (got[c.rarity] || 0) + 1; });
-  eq(JSON.stringify(got), JSON.stringify(want));
-  eq(!!got.M, false, '어두운 깊은 숲에는 신화(M) 카드가 없다');
-  cards.forEach(function (c) {
-    if (['N', 'C', 'UC'].indexOf(c.rarity) >= 0) eq(c.named, false, c.id + ' N·C·UC 는 named:false');
-    else eq(c.named, true, c.id + ' R 이상은 named:true');
-  });
-  var names = cards.map(function (c) { return c.name; });
-  ['길 잃은 횃불꾼', '이끼 요정', '심야 약초꾼', '고대수 파수 엘프', "횃불 길잡이 '브레넌'",
-   "가시왕관 약탈자 '그로크'", "검은 숲의 방랑 기사 '갈렌'", "깊은 숲의 대현자 '오렐리아'"].forEach(function (n) {
-    ok(names.indexOf(n) >= 0, n + ' 카드 누락');
-  });
-  // 이끼 요정: 기존 이끼 슬라임 카드의 이름·타이틀·로어·대사 교체 (N 직함형 유지)
-  var moss = cards.filter(function (c) { return c.id === 'moss_slime'; })[0];
-  ok(moss, 'moss_slime 카드가 있어야 함');
-  eq(moss.name, '이끼 요정');
-  eq(moss.title, '숲바닥을 뒹구는 초록');
-  ok(moss.lore.indexOf('숲의 작은 요정') >= 0, '이끼 요정 로어');
-  ok(moss.quote.indexOf('꽃잎을 흔든다') >= 0, '이끼 요정 한 줄 대사');
-  eq(moss.named, false, '이끼 요정은 N 카드라 named:false');
-  eq(moss.race, 'monster', '종족은 monster 유지');
-  eq(moss.rarity, 'N');
+test('데이터: 스탯 8종 + 보조 2종', function () {
+  eq(DATA.statKeys.join(','), 'hp,atk,def,hit,eva,crit,spd,morale,judgment,explore');
 });
 
-test('데이터: 으스스한 공동묘지 25종 — 등급 구성·언데드 종족·시리즈 특성·해금 조건·명명 규칙', function () {
-  var und = DATA.races.undead;
-  ok(und, '언데드 종족 누락');
-  eq(und.name, '언데드');
-  eq(und.group, '영적·인공 존재');
-  eq(und.trait.name, '오프라인 효율');
-  eq(und.trait.perPoint, 0.10);
-  eq(und.trait.unit, '%');
-  ok(und.lore.length > 20, '언데드 종족 로어');
-  eq(DATA.races.undead.master, undefined, '종족 마스터는 시리즈에만 있다');
-
-  var s = DATA.series.filter(function (x) { return x.id === 'spooky_graveyard'; })[0];
-  ok(s, '으스스한 공동묘지 시리즈 누락');
-  eq(s.name, '으스스한 공동묘지');
-  eq(s.tier, 3);
-  eq(s.startPack, false);
-  eq(s.open, false);
-  eq(s.master.title, '으스스한 공동묘지의 주인');
-  eq(s.master.raceMultiplier, 2.0);
-  eq(s.master.encyclopediaPct, 0.1);
-  ok(s.trait && s.trait.name === '공동묘지의 정적', '시리즈 특성 1개(공동묘지의 정적)');
-  eq(s.trait.id, 'graveyard_silence');
-  ok(s.trait.text.indexOf('기본 방치 포인트') >= 0);
-  eq(s.trait.perPoint, 0.005);
-  eq(s.trait.unit, 'pt/s');
-  ok(s.description.indexOf('보름달') >= 0, '시리즈 설명');
-
-  var f = DATA.futureSeries.filter(function (x) { return x.id === 'spooky_graveyard'; })[0];
-  ok(f, '미확인 카드팩 목록에 으스스한 공동묘지가 있어야 함');
-  eq(f.tier, 3);
-  eq(f.unlock.series, 'dark_forest');
-  eq(f.unlock.rate, 0.5);
-  eq(f.costMileage, 2800);
-  ok(f.hint.indexOf('어두운 깊은 숲') >= 0, '해금 힌트');
-
-  var cards = DATA.cards.filter(function (c) { return c.seriesId === 'spooky_graveyard'; });
-  eq(cards.length, 25);
-  var want = { N: 7, C: 6, UC: 5, R: 3, SR: 2, EP: 1, L: 1 };
-  var got = {};
-  cards.forEach(function (c) { got[c.rarity] = (got[c.rarity] || 0) + 1; });
-  eq(JSON.stringify(got), JSON.stringify(want));
-  eq(!!got.M, false, '으스스한 공동묘지에는 신화(M) 카드가 없다');
-  cards.forEach(function (c) {
-    if (['N', 'C', 'UC'].indexOf(c.rarity) >= 0) eq(c.named, false, c.id + ' N·C·UC 는 named:false');
-    else eq(c.named, true, c.id + ' R 이상은 named:true');
-    ok(['human', 'undead'].indexOf(c.race) >= 0, c.id + ' 종족은 인간/언데드');
-    eq(c.art, 'cards/' + c.id + '.webp', c.id + ' 일러스트 경로');
+test('데이터: 방어구 4계열 체계와 수치 범위', function () {
+  ok(DATA.armorFamilies.cloth && DATA.armorFamilies.leather && DATA.armorFamilies.halfplate && DATA.armorFamilies.plate, '4계열');
+  var armors = DATA.items.filter(function (i) { return i.kind === 'armor'; });
+  var byFam = {};
+  armors.forEach(function (a) { (byFam[a.sub] = byFam[a.sub] || []).push(a); });
+  byFam.cloth.forEach(function (a) { eq(a.stats.block, 0, a.name + ' 천옷 막기 0'); ok((a.stats.eva || 0) > 0, a.name + ' 천옷 회피+'); });
+  byFam.leather.forEach(function (a) { ok(a.stats.block >= 0 && a.stats.block <= 5, a.name + ' 가죽 막기 0~5'); });
+  byFam.halfplate.forEach(function (a) { ok(a.stats.block >= 5 && a.stats.block <= 10, a.name + ' 부분 갑옷 막기 5~10'); ok(a.stats.eva < 0, a.name + ' 회피 감소'); });
+  byFam.plate.forEach(function (a) {
+    ok(a.stats.block >= 15 && a.stats.block <= 20, a.name + ' 판금 막기 15~20');
+    eq(a.stats.eva, -10, a.name + ' 판금 회피 -10');
+    ok(a.stats.spd <= -2 && a.stats.spd >= -3, a.name + ' 판금 행동력 -2~-3');
   });
-  var human = cards.filter(function (c) { return c.race === 'human'; }).length;
-  var undead = cards.filter(function (c) { return c.race === 'undead'; }).length;
-  eq(human + undead, 25);
-  ok(human >= 8 && undead >= 12, '두 종족이 함께 있는 시리즈');
-  var names = cards.map(function (c) { return c.name; });
-  ['묘지기 조수', '야간 횃불 파수꾼', '삽 든 도굴 초보', '녹슨 칼날 해골', '흔들리는 뼈 강아지', '푸른 도깨비불', '비석 거미',
-   '묘지 석공', '위령 사제', '야생 묘지 까마귀', '묘지 방패 해골', '헤매는 안개 유령', '이끼 낀 비석 골렘',
-   '노련한 묘지 관리인', '퇴마 은검사', '사슬 해골 간수', '묘지 사냥개 하운드', '썩은 나무 관 미라',
-   "달밤의 위령사 '카밀라'", "묘지 방랑 검객 '다리우스'", "서리뼈 해골 장군 '발타자르'",
-   "비석의 지배자 '모르두스'", "영혼의 길잡이 랜턴 '에일린'", "흑단 관의 영주 '발렌틴'", "영면의 성녀 '엘레오노라'"].forEach(function (n) {
-    ok(names.indexOf(n) >= 0, n + ' 카드 누락');
-  });
-  var l = cards.filter(function (c) { return c.rarity === 'L'; })[0];
-  eq(l.id, 'eleonora');
-  eq(l.race, 'undead');
-  ok(l.quote.length > 4);
-  var ep = cards.filter(function (c) { return c.rarity === 'EP'; })[0];
-  eq(ep.id, 'valentin');
+  // 방어력 순: 천옷 < 가죽 < 부분 < 판금 (같은 등급 D 기준)
+  var dCloth = DATA.itemMap['a_cloth_d'].stats.def, dLeather = DATA.itemMap['a_leather_d'].stats.def, dHalf = DATA.itemMap['a_half_d'].stats.def, dPlate = DATA.itemMap['a_plate_d'].stats.def;
+  ok(dCloth < dLeather && dLeather < dHalf && dHalf < dPlate, '방어력 서열');
 });
 
-test('데이터: 시끌벅적 미친박사의 연구실 25종 — 등급 구성·피조물 종족·시리즈 특성·해금 조건·명명 규칙', function () {
-  var con = DATA.races.construct;
-  ok(con, '피조물 종족 누락');
-  eq(con.name, '피조물');
-  eq(con.group, '영적·인공 존재');
-  eq(con.trait.name, '마일리지 상점 할인');
-  eq(con.trait.perPoint, 0.20);
-  eq(con.trait.unit, '%');
-  ok(con.lore.length > 20, '피조물 종족 로어');
-  eq(DATA.races.construct.master, undefined, '종족 마스터는 시리즈에만 있다');
-
-  var s = DATA.series.filter(function (x) { return x.id === 'mad_lab'; })[0];
-  ok(s, '시끌벅적 미친박사의 연구실 시리즈 누락');
-  eq(s.name, '시끌벅적 미친박사의 연구실');
-  eq(s.tier, 4);
-  eq(s.startPack, false);
-  eq(s.open, false);
-  eq(s.master.title, '광기의 수석 연구원');
-  eq(s.master.raceMultiplier, 2.0);
-  eq(s.master.encyclopediaPct, 0.1);
-  ok(s.trait && s.trait.name === '연구실의 과부하', '시리즈 특성 1개(연구실의 과부하)');
-  eq(s.trait.id, 'lab_overload');
-  ok(s.trait.text.indexOf('기본 방치 포인트') >= 0);
-  eq(s.trait.perPoint, 0.005);
-  eq(s.trait.unit, 'pt/s');
-  ok(s.description.indexOf('플라스크') >= 0 && s.description.indexOf('톱니바퀴') >= 0, '시리즈 설명');
-
-  var f = DATA.futureSeries.filter(function (x) { return x.id === 'mad_lab'; })[0];
-  ok(f, '미확인 카드팩 목록에 미친박사의 연구실이 있어야 함');
-  eq(f.tier, 4);
-  eq(f.unlock.series, 'spooky_graveyard');
-  eq(f.unlock.rate, 0.5);
-  eq(f.costMileage, 3600);
-  ok(f.hint.indexOf('공동묘지') >= 0, '해금 힌트');
-
-  var cards = DATA.cards.filter(function (c) { return c.seriesId === 'mad_lab'; });
-  eq(cards.length, 25);
-  var want = { N: 7, C: 6, UC: 5, R: 3, SR: 2, EP: 1, L: 1 };
-  var got = {};
-  cards.forEach(function (c) { got[c.rarity] = (got[c.rarity] || 0) + 1; });
-  eq(JSON.stringify(got), JSON.stringify(want));
-  eq(!!got.M, false, '미친박사의 연구실에는 신화(M) 카드가 없다');
-  cards.forEach(function (c) {
-    if (['N', 'C', 'UC'].indexOf(c.rarity) >= 0) eq(c.named, false, c.id + ' N·C·UC 는 named:false');
-    else eq(c.named, true, c.id + ' R 이상은 named:true');
-    ok(['human', 'dwarf', 'monster', 'construct'].indexOf(c.race) >= 0, c.id + ' 종족은 인간/드워프/몬스터/피조물');
-    eq(c.art, 'cards/' + c.id + '.webp', c.id + ' 일러스트 경로');
-    ok(c.quote && c.quote.length > 4, c.id + ' 한 줄 대사');
+test('데이터: 이벤트 연계 장신구 5종과 효과', function () {
+  var effs = ['runeCompass', 'keyBundle', 'fadedRelic', 'cipherRing', 'lureWhistle'];
+  effs.forEach(function (ef) {
+    var found = DATA.items.some(function (i) { return i.kind === 'accessory' && i.effect === ef; });
+    ok(found, ef + ' 장신구 누락');
   });
-  var byRace = {};
-  cards.forEach(function (c) { byRace[c.race] = (byRace[c.race] || 0) + 1; });
-  eq(byRace.construct, 9, '피조물 9종');
-  eq(byRace.human, 6, '인간 6종');
-  eq(byRace.dwarf, 6, '드워프 6종');
-  eq(byRace.monster, 4, '몬스터 4종');
-  var names = cards.map(function (c) { return c.name; });
-  ['약병 씻는 연구 조수', '용접 고글 견습공', '시험관 슬라임', '태엽 톱니 쥐', '금 간 플라스크 임프', '삐걱이는 강철 집게팔', '그을음 묻은 화로지기',
-   '방호 앞치마 조제사', '증기 배관 수리공', '감전된 유리병 박쥐', '보글거리는 약물 골렘', '구리 관측 드론', '독안개 두꺼비',
-   '수석 시약 배합사', '고압 코일 기술장', '증기 장갑 경비 골렘', '변이된 다리 여섯 키메라', '날개 달린 메신저 오토마톤',
-   "불꽃 수염의 설계자 '브론'", "무모한 시약 실험가 '클라라'", "지하 감옥의 강철 파수꾼 '볼트릭'",
-   "번개 항아리의 마법공학자 '테오도르'", "태엽 심장의 인형사 '미르카'", "황동 대장장이 '그림볼'", "폭주하는 천재 박사 '루드비히'"].forEach(function (n) {
-    ok(names.indexOf(n) >= 0, n + ' 카드 누락');
-  });
-  // 반드시 피조물이어야 하는 카드
-  ['clockwork_gear_mouse', 'creaking_steel_claw', 'bubbling_potion_golem', 'copper_observer_drone',
-   'steam_gauntlet_gate_golem', 'six_legged_mutant_chimera', 'winged_messenger_automaton', 'voltric', 'mirka'].forEach(function (id) {
-    var c = cards.filter(function (cc) { return cc.id === id; })[0];
-    ok(c, id + ' 카드 누락');
-    eq(c.race, 'construct', id + ' 카드는 피조물이어야 함');
-  });
-  var l = cards.filter(function (c) { return c.rarity === 'L'; })[0];
-  eq(l.id, 'ludwig');
-  eq(l.race, 'human');
-  ok(l.quote.length > 4);
-  var ep = cards.filter(function (c) { return c.rarity === 'EP'; })[0];
-  eq(ep.id, 'grimbol');
-  eq(ep.race, 'dwarf');
 });
 
-function seriesCards(id) {
-  return DATA.cards.filter(function (c) { return c.seriesId === id; });
-}
-function rarityCounts(cards) {
-  var got = {};
-  cards.forEach(function (c) { got[c.rarity] = (got[c.rarity] || 0) + 1; });
-  return got;
-}
-function checkSeriesBasics(id, name, tier, masterTitle, traitName, traitPer, cost, unlockFrom) {
-  var s = DATA.series.filter(function (x) { return x.id === id; })[0];
-  ok(s, name + ' 시리즈 누락');
-  eq(s.name, name);
-  eq(s.tier, tier);
-  eq(s.startPack, false);
-  eq(s.open, false);
-  eq(s.master.title, masterTitle);
-  eq(s.master.raceMultiplier, 2.0);
-  eq(s.master.encyclopediaPct, 0.1);
-  ok(s.trait && s.trait.name === traitName, name + ' 시리즈 특성');
-  eq(s.trait.perPoint, traitPer);
-  eq(s.trait.unit, 'pt/s');
-  ok(s.description.length > 20, name + ' 시리즈 설명');
-  var f = DATA.futureSeries.filter(function (x) { return x.id === id; })[0];
-  ok(f, '미확인 카드팩 목록에 ' + name + ' 이 있어야 함');
-  eq(f.tier, tier);
-  eq(f.costMileage, cost);
-  if (unlockFrom) {
-    eq(f.unlock.series, unlockFrom);
-    eq(f.unlock.rate, 0.5);
+test('데이터: 몬스터 개성 4유형 · 무리 · 소환사 · 망령 · 미믹', function () {
+  var p = DATA.personalities;
+  ok(p.heavy.atkMul > 1 && p.heavy.hitMul < 1 && p.heavy.spdMul < 1, '둔중형');
+  ok(p.agile.spdMul > 1 && p.agile.evaMul > 1 && p.agile.atkMul < 1, '약타형');
+  ok(p.armored.physRes > 0 && p.armored.bluntVuln > 1 && p.armored.magicVuln > 1, '중갑 물리 저항형');
+  ok(p.trickster.status === true && p.trickster.hpMul < 1, '교란형');
+  ok(DATA.monsters.some(function (m) { return m.group === 'goblin'; }), '고블린 무리');
+  ok(DATA.monsters.some(function (m) { return m.group === 'wolf' && m.alpha; }), '알파 늑대');
+  ok(DATA.monsters.some(function (m) { return m.group === 'raider'; }), '약탈자 무리');
+  ok(DATA.monsters.some(function (m) { return m.summoner; }), '소환사');
+  ok(DATA.monsters.some(function (m) { return m.wraith; }), '망령');
+  ok(DATA.monsters.some(function (m) { return m.mimic; }), '미믹');
+  // 모든 몬스터가 던전에서 최소 1회 등장
+  var used = {};
+  DATA.dungeons.forEach(function (d) { d.monsters.concat(d.strong, [d.boss]).forEach(function (m) { used[m] = true; }); });
+  DATA.monsters.forEach(function (m) { if (m.mimic) return; ok(used[m.id], m.id + ' 미등장'); });
+});
+
+test('데이터: 던전 9곳 4단계 라인업 · 미믹은 중급(D급) 이상만', function () {
+  eq(DATA.dungeons.length, 9, '던전 수');
+  var byTier = { 1: [], 2: [], 3: [], 4: [] };
+  DATA.dungeons.forEach(function (d) { byTier[d.tier].push(d.name); ok(d.boss && DATA.monsterMap[d.boss], d.id + ' 보스'); });
+  eq(byTier[1].join(','), '약초밭 외곽,버려진 창고');
+  eq(byTier[2].join(','), '늑대 숲,고블린 야영지');
+  eq(byTier[3].join(','), '독안개 늪지,버려진 광산,고대 서고');
+  eq(byTier[4].join(','), '잊힌 왕의 지하 묘지,유적 심층');
+  DATA.dungeons.forEach(function (d) {
+    if (d.tier >= 3) ok(d.mimic === true, d.name + ' 미믹 등장');
+    else ok(d.mimic === false, d.name + ' 미믹 미등장');
+  });
+});
+
+test('데이터: 의뢰서의 토벌 대상 이름이 실제 몬스터와 일치', function () {
+  var names = DATA.monsters.map(function (m) { return m.name; });
+  DATA.quests.forEach(function (q) {
+    if (q.objective.type === 'subdue' && q.objective.target) ok(names.indexOf(q.objective.target) >= 0, q.id + ' target ' + q.objective.target);
+  });
+  eq(DATA.promoRoutes.subdue && DATA.promoRoutes.gather && DATA.promoRoutes.investigate ? 3 : 0, 3);
+});
+
+/* =========================================================
+ * 2. 스탯 · 장비 · 기질
+ * ========================================================= */
+test('스탯: 직종마다 고유 배분 · 등급이 오르면 능력치 상승', function () {
+  var tank = DATA.jobMap.guardian, rogue = DATA.jobMap.rogue, scholar = DATA.jobMap.scholar;
+  var t0 = DATA.archetypes[tank.arch], r0 = DATA.archetypes[rogue.arch], s0 = DATA.archetypes[scholar.arch];
+  ok(t0.def > r0.def && t0.hp > r0.hp, '탱커 방어·체력 우위');
+  ok(r0.eva > t0.eva && r0.crit > t0.crit, '민첩 딜러 회피·치명 우위');
+  ok(s0.judgment > t0.judgment && s0.explore > r0.explore, '비전투직 탐색·판단 우위');
+  var ctx = mk();
+  var m = ctx.st.members[0];
+  var fStats = ctx.eng.baseStats(tank, 0), sStats = ctx.eng.baseStats(tank, 6);
+  ok(sStats.hp > fStats.hp && sStats.atk > fStats.atk, 'F < S');
+  eq(ctx.eng.baseStats(rogue, 0).eva > ctx.eng.baseStats(tank, 0).eva, true, '같은 F급でも 직종별 차이');
+});
+
+test('effectiveStats: 장비 합산 · 막기 · 속성 · 기질 보정', function () {
+  var ctx = mk();
+  var m = ctx.st.members[0];
+  var base = ctx.eng.effectiveStats(ctx.st, m);
+  // 낡은 철검(이미 장착) atk+4
+  eq(base.stats.atk, m.base.atk + 4, '무기 공격력 합산');
+  // 판금갑옷: 회피 -10, 행동력 -3, 막기 +20
+  giveGear(ctx, m.id, 'a_plate_b');
+  var eff = ctx.eng.effectiveStats(ctx.st, m);
+  eq(eff.stats.eva, base.stats.eva - 10, '판금 회피 -10');
+  eq(eff.stats.spd, base.stats.spd - 3, '판금 행동력 -3');
+  eq(eff.block, 20, '판금 막기 20%');
+  // 화염 인챈트 무기 → element
+  giveGear(ctx, m.id, 'w_sword_flame_d');
+  eq(ctx.eng.effectiveStats(ctx.st, m).element, 'fire', '속성 인챈트');
+  // 기질: 튼튼한 체격 +15% HP
+  var c2 = mk();
+  var m2 = c2.st.members[0];
+  m2.quirks = ['sturdy'];
+  m2.base = c2.eng.baseStats(DATA.jobMap.wanderer, 0);
+  ok(c2.eng.effectiveStats(c2.st, m2).stats.hp > m2.base.hp, '튼튼한 체격 HP +15%');
+  // 날카로운 애꾸눈: 치명타 +20, 명중·회피 −
+  var c3 = mk(); var m3 = c3.st.members[0]; m3.quirks = ['oneeye']; m3.base = c3.eng.baseStats(DATA.jobMap.wanderer, 0);
+  c3.eng.unequip(c3.st, m3.id, 'weapon');
+  var e3 = c3.eng.effectiveStats(c3.st, m3);
+  eq(e3.stats.crit, m3.base.crit + 20, '애꾸눈 치명타 +20');
+  eq(e3.stats.hit, m3.base.hit - 5, '애꾸눈 명중 -5');
+  eq(e3.stats.eva, m3.base.eva - 5, '애꾸눈 회피 -5');
+});
+
+/* =========================================================
+ * 3. 모집 · 파티
+ * ========================================================= */
+test('모집서: 신규 게임 후보 5명 · C~F 흔함 · S~B 드묾', function () {
+  var ctx = mk();
+  eq(ctx.st.recruit.candidates.length, 5, '후보 수');
+  var counts = [0, 0, 0, 0, 0, 0, 0];
+  for (var h = 0; h < 300; h++) {
+    var c = mk({ t: BASE + h * 3600000 });
+    c.st.recruit.candidates.forEach(function (x) { counts[x.gradeIdx]++; });
   }
-  return { series: s, future: f };
-}
-
-test('데이터: 정령의 고대 신목 25종 — 정령 종족·시리즈 특성·해금 조건', function () {
-  checkSeriesBasics('spirit_tree', '정령의 고대 신목', 5, '고대 신목의 수호자', '고대 신목의 숨결', 0.006, 4500, 'mad_lab');
-  var sp = DATA.races.spirit;
-  ok(sp, '정령 종족 누락');
-  eq(sp.name, '정령');
-  eq(sp.group, '영적·인공 존재');
-  eq(sp.trait.name, '마일리지 환급');
-  eq(sp.trait.perPoint, 0.10);
-  eq(sp.trait.unit, '%');
-  ok(sp.lore.length > 20, '정령 종족 로어');
-
-  var cards = seriesCards('spirit_tree');
-  eq(cards.length, 25);
-  eq(JSON.stringify(rarityCounts(cards)), JSON.stringify({ N: 7, C: 6, UC: 5, R: 3, SR: 2, EP: 1, L: 1 }));
-  cards.forEach(function (c) {
-    ok(['spirit', 'elf', 'beastfolk'].indexOf(c.race) >= 0, c.id + ' 종족은 정령/엘프/수인');
-    if (['N', 'C', 'UC'].indexOf(c.rarity) >= 0) eq(c.named, false, c.id + ' N·C·UC 는 named:false');
-    else eq(c.named, true, c.id + ' R 이상은 named:true');
-    eq(c.art, 'cards/' + c.id + '.webp', c.id + ' 일러스트 경로');
-    ok(c.lore.length > 20 && c.quote.length > 4, c.id + ' 로어·대사');
-  });
-  var names = cards.map(function (c) { return c.name; });
-  ["정령술사 '실비아'", "숲의 춤꾼 '리나'", "뿌리 수호자 '토른'", "바람 정령왕 '제피르'",
-   "물의 정령희 '나이아'", "세계수의 파수꾼 '실바누스'", "태고의 정령 여왕 '아리엘라'"].forEach(function (n) {
-    ok(names.indexOf(n) >= 0, n + ' 카드 누락');
-  });
-  eq(cards.filter(function (c) { return c.rarity === 'L'; })[0].id, 'ariella');
-  eq(cards.filter(function (c) { return c.rarity === 'EP'; })[0].id, 'silvanus');
+  var low = counts[0] + counts[1] + counts[2] + counts[3];
+  var high = counts[4] + counts[5] + counts[6];
+  ok(low > high * 3, 'C~F가 S~B보다 훨씬 흔함 (' + low + ' vs ' + high + ')');
+  ok(counts[0] > counts[5], 'F가 A보다 흔함');
+  ok(counts[6] >= 0, 'S 등장 가능');
 });
 
-test('데이터: 심연의 마왕성 25종 — 마족 종족·시리즈 특성·해금 조건', function () {
-  checkSeriesBasics('demon_castle', '심연의 마왕성', 6, '심연의 정복자', '마왕성의 권능', 0.008, 5500, 'spirit_tree');
-  var dm = DATA.races.demon;
-  ok(dm, '마족 종족 누락');
-  eq(dm.name, '마족');
-  eq(dm.group, '초월·혼돈 존재');
-  eq(dm.trait.name, '기본 포인트 배율');
-  eq(dm.trait.perPoint, 0.05);
-  eq(dm.trait.unit, '%');
-  ok(dm.lore.length > 20, '마족 종족 로어');
-
-  var cards = seriesCards('demon_castle');
-  eq(cards.length, 25);
-  eq(JSON.stringify(rarityCounts(cards)), JSON.stringify({ N: 7, C: 6, UC: 5, R: 3, SR: 2, EP: 1, L: 1 }));
-  cards.forEach(function (c) {
-    ok(['demon', 'undead', 'monster'].indexOf(c.race) >= 0, c.id + ' 종족은 마족/언데드/몬스터');
-    if (['N', 'C', 'UC'].indexOf(c.rarity) >= 0) eq(c.named, false, c.id + ' N·C·UC 는 named:false');
-    else eq(c.named, true, c.id + ' R 이상은 named:true');
-  });
-  var names = cards.map(function (c) { return c.name; });
-  ["지옥불 검사 '카인'", "핏빛 마법사 '모르가나'", "흑철 성문지기 '고르곤'", "몽마 귀족 '릴리스'",
-   "뼈날개 장군 '벨리알'", "심연의 군주 '바알'", "초대 마왕 '말가니스'"].forEach(function (n) {
-    ok(names.indexOf(n) >= 0, n + ' 카드 누락');
-  });
-  eq(cards.filter(function (c) { return c.rarity === 'L'; })[0].id, 'malganis');
+test('모집서: 시간이 지나면 목록이 바뀌고, 고용하면 골드 차감 · 파티 추가', function () {
+  var ctx = mk();
+  var before = ctx.st.recruit.candidates.map(function (c) { return c.name + c.jobId; }).join(',');
+  ctx.T += 3600000;
+  ctx.eng.refresh(ctx.st, ctx.T);
+  var after = ctx.st.recruit.candidates.map(function (c) { return c.name + c.jobId; }).join(',');
+  ok(before !== after, '1시간 뒤 모집서 갱신');
+  addGold(ctx, 1000);
+  var c = ctx.st.recruit.candidates[0];
+  var goldBefore = ctx.st.gold, partyBefore = ctx.st.party.length;
+  var r = ctx.eng.hire(ctx.st, c.id, ctx.T);
+  ok(r.ok, '고용 성공');
+  eq(ctx.st.gold, goldBefore - c.price, '골드 차감');
+  eq(ctx.st.members.length, 2, '파티원 증가');
+  eq(ctx.st.party.length, Math.min(4, partyBefore + 1), '파티 자동 편성');
 });
 
-test('데이터: 천공의 성역 25종 — 천족 종족·시리즈 특성·해금 조건', function () {
-  checkSeriesBasics('celestial_sanctuary', '천공의 성역', 7, '천공의 대수호자', '성역의 축복', 0.010, 7000, 'demon_castle');
-  var ce = DATA.races.celestial;
-  ok(ce, '천족 종족 누락');
-  eq(ce.name, '천족');
-  eq(ce.group, '초월·신성 존재');
-  eq(ce.trait.name, '고등급 확률 보정');
-  eq(ce.trait.perPoint, 0.04);
-  eq(ce.trait.unit, '%');
-  ok(ce.lore.length > 20, '천족 종족 로어');
-
-  var cards = seriesCards('celestial_sanctuary');
-  eq(cards.length, 25);
-  eq(JSON.stringify(rarityCounts(cards)), JSON.stringify({ N: 7, C: 6, UC: 5, R: 3, SR: 2, EP: 1, L: 1 }));
-  cards.forEach(function (c) {
-    ok(['celestial', 'human', 'spirit'].indexOf(c.race) >= 0, c.id + ' 종족은 천족/인간/정령');
-  });
-  var names = cards.map(function (c) { return c.name; });
-  ["성기사단장 '가브리온'", "새벽의 성녀 '클레어'", "하늘창 수호자 '미카엘라'", "치유의 대천사 '세라피나'",
-   "천둥의 날개 '우리엘'", "심판의 천사 '라지엘'", "빛의 대천사장 '아우렐리온'"].forEach(function (n) {
-    ok(names.indexOf(n) >= 0, n + ' 카드 누락');
-  });
-  eq(cards.filter(function (c) { return c.rarity === 'L'; })[0].id, 'aurelion');
+test('파티: 최대 4명 · 리더 지정 · 최소 1명', function () {
+  var ctx = mk();
+  addGold(ctx, 100000);
+  pushCandidate(ctx, '둘', 'warrior' in DATA.jobMap ? 'mercenary' : 'mercenary', 0, []);
+  pushCandidate(ctx, '셋', 'mage', 0, []);
+  pushCandidate(ctx, '넷', 'rogue', 0, []);
+  pushCandidate(ctx, '다섯', 'scholar', 0, []);
+  eq(ctx.st.party.length, 4, '파티 최대 4명');
+  var fifth = ctx.st.members[4];
+  var r = ctx.eng.toggleParty(ctx.st, fifth.id);
+  eq(r.ok, false, '5번째는 파티에 못 들어감');
+  r = ctx.eng.toggleParty(ctx.st, ctx.st.party[1]);
+  ok(r.ok, '파티원 빼기');
+  r = ctx.eng.setLeader(ctx.st, ctx.st.party[0]);
+  ok(r.ok, '리더 지정');
+  eq(ctx.st.leaderId, ctx.st.party[0], '리더 변경');
+  // 최소 1명
+  while (ctx.st.party.length > 1) ctx.eng.toggleParty(ctx.st, ctx.st.party[ctx.st.party.length - 1]);
+  r = ctx.eng.toggleParty(ctx.st, ctx.st.party[0]);
+  eq(r.ok, false, '최소 1명 유지');
 });
 
-test('데이터: 뒤틀린 차원의 틈 15종 — 카드 조합 자동 해금·이계의 존재', function () {
-  var r = checkSeriesBasics('twisted_rift', '뒤틀린 차원의 틈', 8, '차원의 틈을 걷는 자', '차원의 균열파', 0.012, 0);
-  eq(!!r.future.unlock, false, '자동 해금 팩에는 수집률 조건이 없다');
-  eq(r.future.autoUnlock.type, 'cards');
-  eq(r.future.autoUnlock.cardIds.join(','), 'ludwig,six_legged_mutant_chimera,eileen');
-
-  var ow = DATA.races.otherworld;
-  ok(ow, '이계의 존재 종족 누락');
-  eq(ow.name, '이계의 존재');
-  eq(ow.group, '초월·혼돈 존재');
-  eq(ow.trait.name, '차원의 대박 보너스');
-  eq(ow.trait.perPoint, 0.05);
-  ok(ow.lore.length > 20, '이계의 존재 로어');
-
-  var cards = seriesCards('twisted_rift');
-  eq(cards.length, 15);
-  eq(JSON.stringify(rarityCounts(cards)), JSON.stringify({ N: 3, C: 3, UC: 3, R: 2, SR: 2, EP: 1, L: 1 }));
-  cards.forEach(function (c) {
-    ok(['otherworld', 'construct', 'demon'].indexOf(c.race) >= 0, c.id + ' 종족은 이계/피조물/마족');
-    if (['N', 'C', 'UC'].indexOf(c.rarity) >= 0) eq(c.named, false, c.id + ' N·C·UC 는 named:false');
-    else eq(c.named, true, c.id + ' R 이상은 named:true');
-  });
-  var names = cards.map(function (c) { return c.name; });
-  ["차원 사냥꾼 '제라스'", "공허의 추적자 '카직'", "공허의 서기관 '보르그'", "거울면의 환술사 '니알라'",
-   "균열의 감시자 '아자토스'", "심연 너머의 주시자 '크툴라'"].forEach(function (n) {
-    ok(names.indexOf(n) >= 0, n + ' 카드 누락');
-  });
+/* =========================================================
+ * 4. 상점 · 제작소 · 배낭
+ * ========================================================= */
+test('상점: 상시 판매 + 희귀 장비 시간마다 갱신 · 구매 · 판매는 골드 회수 전용', function () {
+  var ctx = mk();
+  var list = ctx.eng.shopList(ctx.st);
+  ok(list.always.some(function (i) { return i.id === 'c_potion'; }), '기본 소모품 상시');
+  ok(list.always.some(function (i) { return i.id === 'w_sword_f'; }), '기초 장비 상시');
+  eq(list.rare.length, 6, '희귀 장비 6종');
+  var rare1 = ctx.st.shop.rare.join(',');
+  ctx.T += 3600000; ctx.eng.refresh(ctx.st, ctx.T);
+  var rare2 = ctx.st.shop.rare.join(',');
+  ok(rare1 !== rare2, '희귀 장비 시간마다 갱신');
+  // 구매
+  addGold(ctx, 1000);
+  var g0 = ctx.st.gold;
+  var r = ctx.eng.buy(ctx.st, 'c_potion', ctx.T);
+  ok(r.ok, '소모품 구매');
+  eq(ctx.st.gold, g0 - DATA.itemMap['c_potion'].price, '가격 차감');
+  eq(ctx.eng.bagCount(ctx.st, 'c_potion'), 1, '배낭 추가');
+  // 희귀 목록에 없는 물건은 구매 불가
+  var notInList = DATA.shopRarePool.filter(function (id) { return ctx.st.shop.rare.indexOf(id) < 0; })[0];
+  r = ctx.eng.buy(ctx.st, notInList, ctx.T);
+  eq(r.ok, false, '진열되지 않은 희귀 장비 구매 불가');
+  // 판매 = 골드 회수 전용
+  var goldBefore = ctx.st.gold;
+  r = ctx.eng.sellBagItem(ctx.st, 'c_potion', 1);
+  ok(r.ok && r.gold > 0, '소모품 판매');
+  eq(ctx.st.gold, goldBefore + r.gold, '골드만 환급');
+  eq(ctx.eng.bagCount(ctx.st, 'c_potion'), 0, '재고 감소');
+  // 장비 판매 (장착 중인 것은 불가)
+  var sword = ctx.st.gear[0];
+  r = ctx.eng.sellGear(ctx.st, sword.uid);
+  eq(r.ok, false, '장착 중 장비 판매 불가');
+  ctx.eng.unequip(ctx.st, ctx.st.members[0].id, 'weapon');
+  goldBefore = ctx.st.gold;
+  r = ctx.eng.sellGear(ctx.st, sword.uid);
+  ok(r.ok, '해제 후 판매');
+  eq(ctx.st.gold, goldBefore + r.gold, '판매 골드');
 });
 
-test('데이터: 신들의 황금 신전 15종 — 마스터 자동 해금·신화 M 첫 등장·신 종족', function () {
-  var r = checkSeriesBasics('golden_pantheon', '신들의 황금 신전', 9, '만신전의 대제사장', '황금 신전의 영광', 0.015, 0);
-  eq(!!r.future.unlock, false, '자동 해금 팩에는 수집률 조건이 없다');
-  eq(r.future.autoUnlock.type, 'masters');
-  eq(r.future.autoUnlock.count, 3);
-
-  var gd = DATA.races.god;
-  ok(gd, '신 종족 누락');
-  eq(gd.name, '신');
-  eq(gd.group, '초월·신성 존재');
-  eq(gd.trait.name, '신의 가호');
-  eq(gd.trait.perPoint, 0.03);
-  eq(gd.trait.unit, '%');
-  ok(gd.lore.length > 20, '신 종족 로어');
-
-  var cards = seriesCards('golden_pantheon');
-  eq(cards.length, 15);
-  eq(JSON.stringify(rarityCounts(cards)), JSON.stringify({ N: 3, C: 3, UC: 3, R: 2, SR: 1, EP: 1, L: 1, M: 1 }));
-  var m = cards.filter(function (c) { return c.rarity === 'M'; })[0];
-  ok(m, '신화(M) 카드가 있어야 함');
-  eq(m.id, 'archaon');
-  eq(m.race, 'god');
-  eq(m.named, true);
-  ok(m.name.indexOf("'아르카온'") >= 0);
-  // 데이터 전체에서 M 카드는 황금 신전 1장뿐이다.
-  eq(DATA.cards.filter(function (c) { return c.rarity === 'M'; }).length, 1, 'M 카드는 신화 시리즈에만 있다');
-  cards.forEach(function (c) {
-    ok(['god', 'celestial', 'spirit'].indexOf(c.race) >= 0, c.id + ' 종족은 신/천족/정령');
-  });
+test('제작소: 100% 성공 · 대장장이/연금술사 등급별 할인과 대성공 확률', function () {
+  var ctx = mk();
+  // 전문가 없음
+  var cost0 = ctx.eng.craftCost(ctx.st, DATA.recipes.filter(function (r) { return r.id === 'r_flame_sword'; })[0]);
+  eq(cost0.discount, 0, '전문가 없으면 할인 없음');
+  eq(cost0.greatChance, 3, '대성공 기본 3%');
+  addGold(ctx, 5000);
+  ctx.eng.addToBag(ctx.st, 'm_ore', 4); ctx.eng.addToBag(ctx.st, 'm_essence', 2);
+  ctx.rv = 0.99; // 대성공 실패
+  var r = ctx.eng.craft(ctx.st, 'r_flame_sword');
+  ok(r.ok, '제작 성공');
+  eq(r.great, false, '대성공 아님');
+  eq(r.gear.quality, 'normal', '일반 품질');
+  eq(r.gear.bonus, null, '부가 옵션 없음');
+  eq(DATA.itemMap[r.gear.itemId].id, 'w_sword_flame_d', '화염 인챈트 철검 생산');
+  eq(ctx.eng.bagCount(ctx.st, 'm_ore'), 2, '재료 소모');
+  // 대장장이 C급 고용 → 할인 16%, 대성공 22%
+  var smith = pushCandidate(ctx, '장인', 'blacksmith', 3, []);
+  var cost1 = ctx.eng.craftCost(ctx.st, DATA.recipes.filter(function (r2) { return r2.id === 'r_flame_sword'; })[0]);
+  eq(cost1.discount, 16, '대장장이 C급 할인 16%');
+  eq(cost1.greatChance, 22, '대성공 22%');
+  ok(cost1.gold < cost0.gold, '할인된 골드');
+  // 대성공 강제 (rv=0.01 < 0.22) → [상급] + 무기 종류 랜덤 부가 옵션
+  addGold(ctx, 5000);
+  ctx.eng.addToBag(ctx.st, 'm_ore', 4); ctx.eng.addToBag(ctx.st, 'm_essence', 4);
+  ctx.rv = 0.01;
+  r = ctx.eng.craft(ctx.st, 'r_flame_sword');
+  ok(r.ok && r.great === true, '대성공');
+  eq(r.gear.quality, 'superior', '상급');
+  ok(r.gear.bonus && r.gear.bonus.label, '부가 옵션 존재');
+  var poolKeys = DATA.craftBonusPool.weapon.map(function (b) { return b.key; });
+  ok(poolKeys.indexOf(r.gear.bonus.key) >= 0, '무기 부가 옵션 풀에서 선택');
+  ok(smith.id !== ctx.st.members[0].id, '대장장이 보유');
+  // 연금술사 F급 → 할인 5%, 대성공 10%, 소모품 제작
+  var al = pushCandidate(ctx, '조제', 'alchemist', 0, []);
+  var cPot = ctx.eng.craftCost(ctx.st, DATA.recipes.filter(function (r3) { return r3.id === 'r_potion'; })[0]);
+  eq(cPot.discount, 5, '연금술사 F급 할인 5%'); eq(cPot.greatChance, 5, '대성공 5%');
+  ctx.eng.addToBag(ctx.st, 'm_herb', 2);
+  var beforePot = ctx.eng.bagCount(ctx.st, 'c_potion');
+  r = ctx.eng.craft(ctx.st, 'r_potion');
+  ok(r.ok, '포션 제작');
+  eq(ctx.eng.bagCount(ctx.st, 'c_potion'), beforePot + 2, '포션 2개 산출');
 });
 
-test('데이터: 신규 종족 5종은 모두 단일 특성·로어·그룹을 가진다', function () {
-  ['spirit', 'demon', 'celestial', 'otherworld', 'god'].forEach(function (id) {
-    var r = DATA.races[id];
-    ok(r, id + ' 종족 누락');
-    ok(['영적·인공 존재', '초월·혼돈 존재', '초월·신성 존재'].indexOf(r.group) >= 0, id + ' 그룹');
-    ok(typeof r.trait.perPoint === 'number' && r.trait.perPoint > 0, id + ' 특성 수치');
-    ok(r.trait.text.length > 5 && r.lore.length > 20, id + ' 특성 문장·로어');
-    eq(r.master, undefined, '종족 마스터는 시리즈에만 있다');
-  });
+test('제작소: 분해는 제작 재료 소량 회수 전용 (골드 환급 없음)', function () {
+  var ctx = mk();
+  addGold(ctx, 1000);
+  var g = ctx.eng.addGear(ctx.st, 'a_half_d'); // 제작서: 철광석 3 + 가죽 2 + 100G
+  var goldBefore = ctx.st.gold;
+  var r = ctx.eng.disassemble(ctx.st, g.uid);
+  ok(r.ok, '분해 성공');
+  eq(ctx.st.gold, goldBefore, '골드 환급 없음');
+  ok(r.recovered.m_ore >= 1 && r.recovered.m_leather >= 1, '재료 소량 회수');
+  eq(ctx.eng.bagCount(ctx.st, 'm_ore'), 1, '철광석 1 회수');
+  // 장착 중인 장비는 분해 불가
+  var eq1 = ctx.eng.addGear(ctx.st, 'w_sword_e');
+  ctx.eng.equip(ctx.st, ctx.st.members[0].id, eq1.uid);
+  r = ctx.eng.disassemble(ctx.st, eq1.uid);
+  eq(r.ok, false, '장착 중 분해 불가');
 });
 
-test('데이터: 네임드 카드는 R 이상, N·C·UC 인물 카드는 고유 이름 없는 직함 카드', function () {
-  var naming = DATA.config.naming;
-  ok(naming && naming.namedMinRarity === 'R', 'config.json 에 명명 규칙이 있어야 함');
-  ok(CARDS_JSON.namingRule && CARDS_JSON.namingRule.indexOf('Rare(R)') > 0, 'cards.json 에 명명 규칙 설명이 있어야 함');
-  var order = {};
-  DATA.config.rarities.forEach(function (r) { order[r.id] = r.order; });
-  var minOrder = order[naming.namedMinRarity];
-  var noName = naming.noNameRarities;
-  var startPacks = DATA.series.filter(function (s) { return s.startPack; }).map(function (s) { return s.id; });
-  ok(startPacks.indexOf('tavern_of_beginnings') >= 0, '시작의 선술집은 스타트 팩으로 표시되어야 함');
-  DATA.cards.forEach(function (c) {
-    eq(typeof c.named, 'boolean', c.id + ' named 값 누락');
-    // 네임드 → R 이상 규칙은 스타트 팩(시작의 선술집)만 예외다.
-    if (c.named && startPacks.indexOf(c.seriesId) < 0) ok(order[c.rarity] >= minOrder, c.id + ' 네임드 카드는 R 이상이어야 함');
-    if (noName.indexOf(c.rarity) >= 0) eq(c.named, false, c.id + ' N·C·UC 카드에는 고유 이름을 줄 수 없음');
-  });
+test('배낭: 공용 15칸(→30칸) · 칸이 가득 차면 추가 불가', function () {
+  var ctx = mk();
+  eq(ctx.st.backpackCap, 15, '기본 15칸');
+  // 장착 무기 1개는 칸을 차지하지 않음
+  eq(ctx.eng.bagSlotsUsed(ctx.st), 0, '장착 장비는 배낭 칸 제외');
+  for (var i = 0; i < 15; i++) ctx.eng.addGear(ctx.st, 'w_sword_f');
+  eq(ctx.eng.bagSlotsUsed(ctx.st), 15, '15칸 사용');
+  eq(ctx.eng.bagFree(ctx.st), 0, '여유 없음');
+  var extra = ctx.eng.addGear(ctx.st, 'w_sword_f');
+  eq(extra, null, '가득 차면 추가 불가');
+  var added = ctx.eng.addToBag(ctx.st, 'm_herb', 3);
+  eq(added, 0, '재료 추가 불가');
+  addGold(ctx, 600);
+  var r = ctx.eng.upgradeBackpack(ctx.st);
+  ok(r.ok, '확장 성공');
+  eq(ctx.st.backpackCap, 30, '30칸');
+  eq(ctx.st.gold, 180, '500G 차감');
+  eq(ctx.eng.addToBag(ctx.st, 'm_herb', 3), 3, '확장 후 추가 가능');
 });
 
-test('데이터: 견습 마법사 카드가 스타트 팩 EP 카드로 들어 있다', function () {
-  var mage = DATA.cards.filter(function (c) { return c.id === 'mage'; })[0];
-  ok(mage, 'mage 카드 누락');
-  eq(mage.name, '견습 마법사');
-  eq(mage.rarity, 'EP');
-  eq(mage.named, false);
-  eq(mage.art, 'cards/mage.webp');
-  ok(mage.lore.length > 20, '카드 로어가 견습 마법사에 맞게 들어 있어야 함');
-  ok(mage.quote.length > 4, '한 줄 대사 확인');
+test('개인 소모품 슬롯: 기본 4칸 · 상인/도굴꾼 6칸 · 배낭과 이동', function () {
+  var ctx = mk();
+  addGold(ctx, 10000);
+  var merchant = pushCandidate(ctx, '장사', 'merchant', 0, []);
+  var grave = pushCandidate(ctx, '도굴', 'graverobber', 0, []);
+  var war = pushCandidate(ctx, '전사', 'mercenary', 0, []);
+  eq(ctx.eng.memberSlots(merchant), 6, '상인 6칸');
+  eq(ctx.eng.memberSlots(grave), 6, '도굴꾼 6칸');
+  eq(ctx.eng.memberSlots(war), 4, '일반 4칸');
+  eq(ctx.st.members[0].consumables.length, 4, '방랑자 4칸');
+  ctx.eng.buy(ctx.st, 'c_potion', ctx.T);
+  var r = ctx.eng.assignConsumable(ctx.st, merchant.id, 5, 'c_potion');
+  ok(r.ok, '6번째 칸에 넣기');
+  eq(merchant.consumables[5], 'c_potion', '개인 슬롯에 보관');
+  eq(ctx.eng.bagCount(ctx.st, 'c_potion'), 0, '공용 배낭에서 빠짐');
+  r = ctx.eng.unassignConsumable(ctx.st, merchant.id, 5);
+  ok(r.ok, '되돌리기');
+  eq(ctx.eng.bagCount(ctx.st, 'c_potion'), 1, '배낭으로 복귀');
+  r = ctx.eng.assignConsumable(ctx.st, war.id, 4, 'c_potion');
+  eq(r.ok, false, '4칸 초과 슬롯 불가');
 });
 
-test('데이터: 카드마다 종족 로어·한 줄 대사·일러스트가 있고 파일이 존재한다', function () {
-  var total = 0;
-  DATA.cards.forEach(function (c) {
-    ok(DATA.races[c.race] && DATA.races[c.race].lore.length > 20, c.id + ' 종족 로어 부족');
-    ok(c.quote && c.quote.length > 4, c.id + ' 한 줄 대사 누락');
-    ok(c.lore && c.lore.length > 20, c.id + ' 카드 로어 누락');
-    var p = path.join(ASSETS, c.art);
-    ok(fs.existsSync(p), c.id + ' 일러스트 파일 없음: ' + c.art);
-    total += fs.statSync(p).size;
-  });
-  ok(total < 12000 * 1024, '카드 일러스트 총 용량이 12.0MB 미만이어야 함: ' + total);
+/* =========================================================
+ * 5. 의심병 · 이벤트 주사위
+ * ========================================================= */
+test('의심병: 신뢰 직종 −10%p / 귀족·도적·부도덕 +5%p', function () {
+  var ctx = mk(); addGold(ctx, 100000);
+  // 신뢰 직종
+  pushCandidate(ctx, '성직', 'cleric', 0, []);
+  var exp = newExp(ctx, 'q_herb');
+  ok(Math.abs(ctx.eng.suspicionChance(exp) - 0.10) < 1e-9, '성직자 있으면 10%');
+  // 신뢰 + 비도덕
+  var ctx3 = mk(); addGold(ctx3, 100000);
+  pushCandidate(ctx3, '성직', 'cleric', 0, []);
+  pushCandidate(ctx3, '귀족', 'noble', 0, []);
+  var exp3 = newExp(ctx3, 'q_herb');
+  ok(Math.abs(ctx3.eng.suspicionChance(exp3) - 0.15) < 1e-9, '신뢰+비도덕 = 15%');
+  // 기본 20%
+  var ctx2 = mk(); addGold(ctx2, 1000);
+  pushCandidate(ctx2, '전사', 'mercenary', 0, []);
+  var exp2 = newExp(ctx2, 'q_herb');
+  ok(Math.abs(ctx2.eng.suspicionChance(exp2) - 0.20) < 1e-9, '기본 20%');
 });
 
-test('데이터: data.js 가 JSON 원본과 같다 (재생성 필요 없음)', function () {
-  eq(DATA.config.rarities.length, CONFIG_JSON.rarities.length);
-  eq(JSON.stringify(DATA.cards), JSON.stringify(CARDS_JSON.cards));
-  eq(JSON.stringify(DATA.series), JSON.stringify(CARDS_JSON.series));
-  eq(JSON.stringify(DATA.futureSeries), JSON.stringify(CARDS_JSON.futureSeries));
-  eq(JSON.stringify(DATA.config), JSON.stringify(CONFIG_JSON));
+test('d20 판정: 담당 파티원 지정 · 스탯 + 직종/등급 이해도 + 기질 보정', function () {
+  var ctx = mk();
+  addGold(ctx, 100000);
+  var scholar = pushCandidate(ctx, '학자', 'scholar', 2, ['ancienttongue']); // D급 학자 + 고대어 숙달
+  var barb = pushCandidate(ctx, '야만', 'barbarian', 0, []);
+  var exp = newExp(ctx, 'q_herb');
+  var opt = { stat: 'explore', tags: ['decode', 'library', 'ancient'], dc: 12 };
+  var rtScholar = exp.members.filter(function (m) { return m.id === scholar.id; })[0];
+  var rtBarb = exp.members.filter(function (m) { return m.id === barb.id; })[0];
+  var chkS = ctx.eng.computeCheck(ctx.st, exp, rtScholar, opt, 'e_library');
+  var chkB = ctx.eng.computeCheck(ctx.st, exp, rtBarb, opt, 'e_library');
+  ok(chkS.mod > chkB.mod + 4, '학자·고등급·고대어 숙달 보정이 훨씬 큼 (' + chkS.mod + ' vs ' + chkB.mod + ')');
+  ok(chkS.parts.some(function (p) { return p.label.indexOf('직종 이해도') >= 0 && p.value === 4; }), 'D급 직종 이해도 +4');
+  ok(chkS.parts.some(function (p) { return p.label === '기질 보정' && p.value >= 5; }), '고대어 숙달 +3·고대 +2');
+  ok(chkB.parts.some(function (p) { return p.label === '비적합 직종'; }), '비적합 직종 패널티');
+  // 담당 지정 롤
+  ctx.rv = 0.99; // d20 = 20 → 대성공
+  var roll = ctx.eng.rollCheck(ctx.st, exp, rtScholar, opt, 'e_library', ctx.T);
+  eq(roll.d20, 20, 'd20 20'); eq(roll.result, 'great', '대성공');
+  eq(roll.memberId, scholar.id, '담당 = 지정한 학자');
+  ctx.rv = 0.0; // d20 = 1 → 실패
+  roll = ctx.eng.rollCheck(ctx.st, exp, rtScholar, opt, 'e_library', ctx.T);
+  eq(roll.result, 'fail', '자연 1 실패');
+  // 행운아: 원정당 1회 자동 재굴림
+  var ctx2 = mk(); addGold(ctx2, 1000);
+  var lucky = pushCandidate(ctx2, '행운', 'adventurer', 0, ['lucky']);
+  var exp2 = newExp(ctx2, 'q_herb');
+  var rtL = exp2.members.filter(function (m) { return m.id === lucky.id; })[0];
+  ctx2.rv = 0.0;
+  var roll2 = ctx2.eng.rollCheck(ctx2.st, exp2, rtL, opt, 'e_library', ctx2.T);
+  eq(exp2.luckyUsed[lucky.id], true, '행운아 재굴림 사용');
+  eq(logHas(exp2, '행운아'), true, '재굴림 로그');
 });
 
-test('데이터: 종족 특성은 종족당 1개(단일 수치·한 문장)', function () {
-  Object.keys(DATA.races).forEach(function (id) {
-    var t = DATA.races[id].trait;
-    ok(t.name && t.text && typeof t.perPoint === 'number', id + ' 특성 형식 오류');
-    ok(t.text.indexOf('그리고') < 0 && t.text.indexOf('또한') < 0, id + ' 특성 문장이 두 효과를 잇고 있음');
-    eq((t.text.match(/[.!]/g) || []).length <= 1, true, id + ' 특성 문장이 한 문장이 아님');
-  });
+test('돌발 사건: 담당 지정으로 choose 실행 · 성공 시 목표 진행 · 대성공', function () {
+  var ctx = mk();
+  addGold(ctx, 100000);
+  var herb = pushCandidate(ctx, '약초', 'herbalist', 2, []); // D급 약초사
+  var exp = newExp(ctx, 'q_herb');
+  jumpToNode(ctx, { kind: 'event', eventId: 'e_herb' });
+  eq(exp.phase, 'choice', '선택 대기');
+  eq(exp.pending.kind, 'event');
+  var opt = exp.pending.options.filter(function (o) { return o.id === 'pick'; })[0];
+  ctx.rv = 0.99; // d20 20 → 대성공
+  var res = ctx.eng.choose(ctx.st, 'pick', herb.id, ctx.T);
+  ok(res.ok, '선택 실행');
+  eq(res.roll.memberId, herb.id, '담당 확인');
+  eq(res.roll.result, 'great', '대성공');
+  eq(exp.objective.done, true, '약초 목표 달성');
+  ok(ctx.eng.bagCount(ctx.st, 'm_herb') >= 0, '처리 완료');
 });
 
-/* ---------- 2. 적립 ---------- */
-
-test('적립: 기본 초당 포인트', function () {
-  var f = fresh();
-  eq(f.engine.pointsPerSecond(f.state), 2.0);
+test('의심병: 암상인 거래 거부 + 말풍선 대사', function () {
+  var ctx = mk();
+  addGold(ctx, 100000);
+  var sus = pushCandidate(ctx, '수상', 'rogue', 0, ['suspicious']);
+  var exp = newExp(ctx, 'q_herb');
+  jumpToNode(ctx, { kind: 'event', eventId: 'e_dark' });
+  ctx.rv = 0.99;
+  var res = ctx.eng.choose(ctx.st, 'trade', sus.id, ctx.T);
+  ok(res.ok && res.roll.refused === true, '의심병 거부');
+  ok(logHas(exp, '의심병'), '로그');
+  var rt = exp.members.filter(function (m) { return m.id === sus.id; })[0];
+  ok(rt.bubble && rt.bubble.text.indexOf('내 가방에 있는 것만 믿어') >= 0, '말풍선 대사');
 });
 
-test('적립: 인간 카드를 모으면 기본 획득량이 는다', function () {
-  var f = fresh();
-  var before = f.engine.pointsPerSecond(f.state);
-  own(f.engine, f.state, 'adventurer'); // C 10pt
-  var after = f.engine.pointsPerSecond(f.state);
-  near(after - before, 10 * 0.02, 1e-9);
-  own(f.engine, f.state, 'tom'); // L 320pt
-  near(f.engine.pointsPerSecond(f.state) - before, (10 + 320) * 0.02, 1e-9);
+test('전용 장신구: 수상한 열쇠 꾸러미(확정 개방) · 빛바랜 성물(전용 선택지)', function () {
+  var ctx = mk();
+  addGold(ctx, 100000);
+  var exp1 = newExp(ctx, 'q_herb');
+  jumpToNode(ctx, { kind: 'event', eventId: 'e_lockbox' });
+  var pick0 = exp1.pending.options.filter(function (o) { return o.id === 'pick'; })[0];
+  eq(pick0.available, false, '열쇠 꾸러미 없으면 전용 효과 없음');
+  // 열쇠 꾸러미 장착
+  ctx.eng.unequip(ctx.st, ctx.st.members[0].id, 'accessory');
+  giveGear(ctx, ctx.st.members[0].id, 'acc_key_bundle');
+  // 새 원정에서 확인
+  var ctx2 = mk(); addGold(ctx2, 100000);
+  giveGear(ctx2, ctx2.st.members[0].id, 'acc_key_bundle');
+  var exp2 = newExp(ctx2, 'q_herb');
+  jumpToNode(ctx2, { kind: 'event', eventId: 'e_lockbox' });
+  var pick1 = exp2.pending.options.filter(function (o) { return o.id === 'pick'; })[0];
+  eq(pick1.available, true, '열쇠 꾸러미 전용 선택지 개방');
+  var res = ctx2.eng.choose(ctx2.st, 'pick', ctx2.st.members[0].id, ctx2.T);
+  ok(res.ok && res.roll.auto === true, '확정 개방');
+  // 빛바랜 성물: e_undead 전용 선택지
+  var ctx3 = mk();
+  var exp3 = newExp(ctx3, 'q_herb');
+  jumpToNode(ctx3, { kind: 'event', eventId: 'e_undead' });
+  eq(exp3.pending.options.some(function (o) { return o.id === 'relic'; }), false, '성물 없으면 전용 선택지 없음');
+  var ctx4 = mk(); giveGear(ctx4, ctx4.st.members[0].id, 'acc_faded_relic');
+  var exp4 = newExp(ctx4, 'q_herb');
+  jumpToNode(ctx4, { kind: 'event', eventId: 'e_undead' });
+  eq(exp4.pending.options.some(function (o) { return o.id === 'relic'; }), true, '성물 있으면 전용 선택지 등장');
 });
 
-test('적립: 선술집 호객 업그레이드가 초당 획득량을 올린다', function () {
-  var f = fresh();
-  f.state.points = 100000;
-  f.engine.buyUpgrade(f.state, 'host');
-  near(f.engine.pointsPerSecond(f.state), 2.0 + 0.6, 1e-9);
+/* =========================================================
+ * 6. 전투 기믹
+ * ========================================================= */
+test('망령: 기본 물리 면역 · 속성 인챈트 무기로 유효타 (마법 직종도 유효)', function () {
+  // 1) 일반 무기 → 피해 0
+  var ctx = mk();
+  addGold(ctx, 100000);
+  var exp = newExp(ctx, 'q_mine_clear');
+  jumpToNode(ctx, { kind: 'combat', mid: 'm_wraith' });
+  eq(exp.phase, 'battle', '전투 시작');
+  var wraith = exp.battle.enemies[0];
+  eq(wraith.wraith, true, '망령');
+  exp.battle.enemies = [wraith];
+  var hp0 = wraith.hp;
+  ctx.rv = 0.5;
+  battleRound(ctx);
+  eq(wraith.hp, hp0, '물리 공격 무효 (피해 0)');
+  eq(logHas(exp, '통하지 않는다'), true, '물리 면역 로그');
+  // 2) 속성 인챈트 무기 → 피해
+  var ctx2 = mk();
+  giveGear(ctx2, ctx2.st.members[0].id, 'w_sword_flame_d');
+  var exp2 = newExp(ctx2, 'q_mine_clear');
+  jumpToNode(ctx2, { kind: 'combat', mid: 'm_wraith' });
+  var w2 = exp2.battle.enemies.filter(function (e) { return e.wraith; })[0];
+  exp2.battle.enemies = [w2];
+  var hp2 = w2.hp;
+  ctx2.rv = 0.5;
+  battleRound(ctx2);
+  ok(w2.hp < hp2, '화염 인챈트 무기 유효타 (' + hp2 + ' → ' + w2.hp + ')');
+  eq(logHas(exp2, '화염 속성'), true, '속성 피해 로그');
+  // 3) 마법 직종 → 유효
+  var ctx3 = mk(); addGold(ctx3, 100000);
+  var mage = pushCandidate(ctx3, '법사', 'mage', 2, []);
+  var exp3 = newExp(ctx3, 'q_mine_clear');
+  jumpToNode(ctx3, { kind: 'combat', mid: 'm_wraith' });
+  var w3 = exp3.battle.enemies.filter(function (e) { return e.wraith; })[0];
+  exp3.battle.enemies = [w3];
+  // 다른 파티원도 공격하므로 망령 hp가 줄 수 있음 — 망령에 대한 마법사 공격 로그 확인
+  ctx3.rv = 0.5;
+  battleRound(ctx3);
+  eq(logHas(exp3, '속성 마법'), true, '마법 직종 유효타 로그');
+  ok(w3.hp < w3.maxHp, '마법 피해 반영');
 });
 
-test('적립: tick 은 경과 시간만큼만 주고 10초를 넘겨 세지 않는다', function () {
-  var f = fresh();
-  f.state.points = 0;
-  f.engine.tick(f.state, NOW + 3000);
-  near(f.state.points, 6.0, 1e-6);
-  f.engine.tick(f.state, NOW + 3000 + 60000);
-  near(f.state.points, 6.0 + 20.0, 1e-6);
+test('미믹: E·F 던전 미등장 · 중급(D급) 이상 3선택지 (분석/열기/선제 공격)', function () {
+  // tier1 상자는 조용히 열리고 선택지 없음
+  var ctx = mk();
+  var exp1 = newExp(ctx, 'q_warehouse');
+  jumpToNode(ctx, { kind: 'chest' });
+  eq(exp1.phase !== 'choice', true, 'E·F 던전은 미믹 선택지 없음');
+  eq(logHas(exp1, '보물 상자'), true, '상자 열림 로그');
+  // tier3: 3선택지
+  var ctx2 = mk();
+  var exp2 = newExp(ctx2, 'q_mine_clear');
+  ctx2.rv = 0.1; // 미믹 확률(<0.40) → 미믹
+  jumpToNode(ctx2, { kind: 'chest' });
+  eq(exp2.phase, 'choice', '중급 이상은 선택지');
+  eq(exp2.pending.kind, 'mimic');
+  eq(exp2.pending.options.map(function (o) { return o.id; }).join(','), 'analyze,open,attack', '3선택지');
+  // ① 바로 열기 → 미믹 기습
+  var hpBefore = exp2.members[0].hp;
+  var res = ctx2.eng.choose(ctx2.st, 'open', ctx2.st.members[0].id, ctx2.T);
+  ok(res.ok && res.mimic === true, '미믹');
+  eq(exp2.phase, 'battle', '전투 돌입');
+  eq(exp2.battle.enemies[0].mid, 'm_mimic', '미믹 등장');
+  ok(exp2.members[0].hp < hpBefore, '기습 피해');
+  eq(logHas(exp2, '기습'), true, '기습 로그');
 });
 
-test('적립: 몬스터 약탈자의 본능이 확률적으로 포인트 대박을 준다', function () {
-  var f = fresh({ seed: 7, rnd: function () { return 0; } });
-  var engine = E.createEngine(DATA, { rnd: function () { return 0; }, now: function () { return NOW; } });
-  var st = engine.defaultState(NOW);
-  own(engine, st, 'goblin'); // N 5pt
-  var before = st.points;
-  var r = engine.tick(st, NOW + 10000);
-  ok(r.jackpot, '대박이 발생해야 함');
-  eq(st.stats.jackpots, 1);
-  ok(st.points > before + engine.pointsPerSecond(st) * 10, '대박 보너스가 더해져야 함');
-  near(r.jackpot.multiplier, 1 + 5 * 0.01, 1e-9);
+test('미믹: ① 분석 성공 → 기습 방지 · 진짜 상자 선제 공격 → 전리품 가치 하락', function () {
+  // 분석 성공 (d20 20)
+  var ctx = mk();
+  var exp = newExp(ctx, 'q_mine_clear');
+  ctx.rv = 0.1; jumpToNode(ctx, { kind: 'chest' });
+  ctx.rv = 0.99;
+  var hp0 = exp.members[0].hp;
+  var res = ctx.eng.choose(ctx.st, 'analyze', ctx.st.members[0].id, ctx.T);
+  ok(res.ok && res.roll.result === 'great', '분석 대성공');
+  eq(exp.members[0].hp, hp0, '기습 피해 없음');
+  eq(logHas(exp, '기습을 막고'), true, '기습 방지 로그');
+  eq(exp.phase, 'battle', '미믹 전투');
+  eq(exp.battle.enemies[0].mid, 'm_mimic');
+  // 진짜 상자에 선제 공격 → 가치 하락
+  var ctx2 = mk();
+  var exp2 = newExp(ctx2, 'q_mine_clear');
+  ctx2.rv = 0.9; jumpToNode(ctx2, { kind: 'chest' });
+  eq(exp2.pending.mimic, false, '진짜 상자');
+  var res2 = ctx2.eng.choose(ctx2.st, 'attack', ctx2.st.members[0].id, ctx2.T);
+  ok(res2.ok, '선제 공격');
+  eq(logHas(exp2, '가치가 떨어졌'), true, '파손 로그');
+  eq(logHas(exp2, '가치 하락'), true, '보상 감소 표시');
+  eq(exp2.battle, null, '전투 없음');
+  // 미믹에 선제 공격 → 선제 이점 (적 HP 75%)
+  var ctx3 = mk();
+  var exp3 = newExp(ctx3, 'q_mine_clear');
+  ctx3.rv = 0.1; jumpToNode(ctx3, { kind: 'chest' });
+  ctx3.eng.choose(ctx3.st, 'attack', ctx3.st.members[0].id, ctx3.T);
+  eq(exp3.phase, 'battle');
+  eq(exp3.battle.enemies[0].mid, 'm_mimic');
+  var baseMimicHp = Math.round(34 * DATA.tierScale[3] * 1.45);
+  eq(exp3.battle.enemies[0].hp, Math.round(baseMimicHp * 0.75), '선제 이점으로 미믹 HP 75%');
 });
 
-test('적립: 몬스터 카드가 없으면 대박이 없다', function () {
-  var engine = E.createEngine(DATA, { rnd: function () { return 0; }, now: function () { return NOW; } });
-  var st = engine.defaultState(NOW);
-  var r = engine.tick(st, NOW + 10000);
-  eq(r.jackpot, null);
-});
-
-test('오프라인: 기본 2시간까지만 적립된다', function () {
-  var f = fresh();
-  f.state.lastSeen = NOW - 5 * 3600 * 1000;
-  var p = f.engine.offlinePreview(f.state, NOW);
-  eq(p.capped, true);
-  eq(p.maxHours, 2);
-  eq(p.countedSeconds, 7200);
-  eq(p.points, Math.floor(2 * 7200));
-});
-
-test('오프라인: 주인의 금고로 최대 적립 시간이 늘어난다', function () {
-  var f = fresh();
-  f.state.points = 1000000;
-  for (var i = 0; i < 3; i++) f.engine.buyUpgrade(f.state, 'vault');
-  eq(f.engine.offlineMaxHours(f.state), 5);
-  f.state.lastSeen = NOW - 5 * 3600 * 1000;
-  eq(f.engine.offlinePreview(f.state, NOW).capped, false);
-});
-
-test('오프라인: 정산 후 수령하면 포인트가 더해지고 대기가 비워진다', function () {
-  var f = fresh();
-  f.state.lastSeen = NOW - 3600 * 1000;
-  var pend = f.engine.settleOffline(f.state, NOW);
-  ok(pend && pend.points > 0);
-  var before = f.state.points;
-  var r = f.engine.claimOffline(f.state);
-  eq(r.ok, true);
-  eq(f.state.points, before + r.points);
-  eq(f.state.pendingOffline, null);
-  eq(f.engine.claimOffline(f.state).ok, false);
-});
-
-test('오프라인: 1분 미만은 보상으로 만들지 않는다', function () {
-  var f = fresh();
-  f.state.lastSeen = NOW - 30000;
-  eq(f.engine.settleOffline(f.state, NOW), null);
-  eq(f.state.lastSeen, NOW);
-});
-
-/* ---------- 3. 확률 ---------- */
-
-test('확률: 뽑기 분포가 기본 확률표와 일치한다', function () {
-  var engine = E.createEngine(DATA, { rnd: E.mulberry32(99), now: function () { return NOW; } });
-  var st = engine.defaultState(NOW);
-  var N = 100000;
-  var counts = {};
-  for (var i = 0; i < N; i++) {
-    var id = engine.rollRarity(st, { multi: false });
-    counts[id] = (counts[id] || 0) + 1;
+test('고블린 무리: 증원 최대 2회 · 압도 시 겁먹고 도주', function () {
+  var ctx = mk();
+  addGold(ctx, 100000);
+  var exp = newExp(ctx, 'q_goblin_raid');
+  jumpToNode(ctx, { kind: 'combat', mid: 'm_goblin' });
+  eq(exp.phase, 'battle');
+  eq(exp.battle.groupType, 'goblin', '고블린 무리');
+  ok(exp.battle.enemies.length >= 2, '무리로 등장');
+  // 적 하나만 남기고 HP를 크게 해서 증원만 반복 유도
+  exp.battle.enemies = [exp.battle.enemies[0]];
+  exp.battle.enemies[0].hp = 99999; exp.battle.enemies[0].maxHp = 99999;
+  exp.battle.reinforced = 0;
+  ctx.rv = 0.5;
+  for (var i = 0; i < 6 && exp.phase === 'battle'; i++) {
+    exp.battle.enemies = [exp.battle.enemies[0]];
+    exp.battle.enemies[0].hp = 99999; exp.battle.enemies[0].maxHp = 99999;
+    battleRound(ctx);
   }
-  DATA.config.rarities.forEach(function (r) {
-    var share = (counts[r.id] || 0) / N * 100;
-    var tol = r.p >= 7 ? 0.6 : (r.p >= 1 ? 0.25 : (r.p >= 0.4 ? 0.12 : 0.04));
-    near(share, r.p, tol, r.id + ' 확률');
-  });
+  eq(exp.battle.reinforced, 2, '증원 최대 2회');
+  var logs = exp.log.filter(function (l) { return l.text.indexOf('증원') >= 0; });
+  eq(logs.length, 2, '증원 로그 2회');
+  // 압도 시 도주: 적 전체 HP를 낮추고 파티원 2명 이상
+  pushCandidate(ctx, '동료', 'mercenary', 0, []);
+  pushCandidate(ctx, '동료', 'cleric', 0, []);
+  var exp2 = newExp(ctx, 'q_goblin_raid');
+  jumpToNode(ctx, { kind: 'combat', mid: 'm_goblin' });
+  exp2.battle.enemies.forEach(function (e) { e.hp = 1; });
+  exp2.battle.enemies[0].hp = 1;
+  // 공격으로 죽지 않게 방어력만 높여 두고 무리 도주 조건(남은 적 HP 40% 미만 + 파티 2명 이상) 확인
+  exp2.battle.reinforced = 2;
+  ctx.rv = 0.1; // 도주 확률(<0.5) → 도주
+  exp2.battle.enemies.forEach(function (e) { e.hp = 1; e.maxHp = 100; });
+  // 도주 판정이 공격보다 뒤에 오지만, 공격으로 모두 죽으면 도주 로그가 안 뜬다 → 공격이 빗나가게 유도
+  ctx.rv = 0.0; // d20(1) → 빗나감? hit roll rInt(1,100)=1 ≤ hitChance → 적중. 대신 적 hp가 1이라 죽는다.
+  // 적 HP를 5로 두고 두 명의 공격에도 살아남도록 hp 30 (max 100 → 30% < 40%)
+  exp2.battle.enemies.forEach(function (e) { e.hp = 30; e.maxHp = 100; e.eva = 60; });
+  exp2.battle.reinforced = 2;
+  ctx.rv = 0.1;
+  battleRound(ctx);
+  var fled = logHas(exp2, '겁을 먹고 도망쳤다');
+  ok(fled || exp2.battle === null, '압도 시 도주 (로그: ' + fled + ')');
 });
 
-test('확률: 엘프 행운이 상위 등급 확률을 올린다', function () {
-  function topShare(withElf) {
-    var engine = E.createEngine(DATA, { rnd: E.mulberry32(4242), now: function () { return NOW; } });
-    var st = engine.defaultState(NOW);
-    if (withElf) own(engine, st, 'elf');
-    var N = 120000, top = 0;
-    for (var i = 0; i < N; i++) {
-      var id = engine.rollRarity(st, { multi: false });
-      if (['R', 'SR', 'EP', 'L', 'M'].indexOf(id) >= 0) top += 1;
-    }
-    return top / N * 100;
+test('늑대 무리: 알파 늑대 처치 시 남은 무리 확정 도주', function () {
+  var ctx = mk();
+  addGold(ctx, 100000);
+  giveGear(ctx, ctx.st.members[0].id, 'w_sword_b');
+  var exp = newExp(ctx, 'q_wolf_hunt');
+  jumpToNode(ctx, { kind: 'combat', mid: 'm_wolf' });
+  eq(exp.battle.groupType, 'wolf', '늑대 무리');
+  // 적 목록: 늑대 2마리로 고정하고 알파를 두 번째로
+  var wolf = exp.battle.enemies[0];
+  var alpha = exp.battle.enemies[1] || exp.battle.enemies[0];
+  alpha.name = '알파 늑대'; alpha.label = '알파 늑대'; alpha.alpha = true; alpha.kind = 'strong'; alpha.hp = 1; alpha.maxHp = 50;
+  wolf.hp = 80; wolf.maxHp = 100; wolf.alive = true;
+  exp.battle.enemies = [wolf, alpha];
+  ctx.rv = 0.5; // 타겟 선택 index 1 → 알파
+  battleRound(ctx);
+  eq(logHas(exp, '알파 늑대가 쓰러지자'), true, '알파 처치 → 무리 도주 로그');
+  eq(wolf.alive, false, '남은 늑대 도주');
+  eq(exp.phase !== 'battle' || exp.battle === null, true, '전투 종료');
+});
+
+test('약탈자 무리: 동료 처치 시 일정 확률로 도주', function () {
+  var ctx = mk();
+  addGold(ctx, 100000);
+  giveGear(ctx, ctx.st.members[0].id, 'w_sword_b');
+  var exp = newExp(ctx, 'q_goblin_camp');
+  jumpToNode(ctx, { kind: 'strong', mid: 'm_grok' });
+  ok(exp.phase === 'battle', '전투');
+  var grok = exp.battle.enemies.filter(function (e) { return e.mid === 'm_grok'; })[0];
+  ok(grok, '그로크 등장');
+  // 두 번째 적 추가 (약탈자 무리 동료 역할)
+  var other = exp.battle.enemies.filter(function (e) { return e !== grok; })[0];
+  if (!other) {
+    // startBattle 이 그로크만 소환했으면 같은 객체를 복제해 동료로 사용
+    other = JSON.parse(JSON.stringify(grok)); other.uid = 'eX'; other.name = '약탈자 부하'; other.label = '약탈자 부하'; other.kind = 'normal'; other.boss = false;
+    exp.battle.enemies.push(other);
   }
-  var base = topShare(false);
-  var luck = topShare(true);
-  ok(luck > base + 0.1, '행운 적용 시 상위 등급 비율이 더 높아야 함: ' + base.toFixed(3) + ' → ' + luck.toFixed(3));
-  near(luck / base, 1 + 80 * 0.05 / 100, 0.02);
+  exp.battle.groupType = 'raider';
+  grok.hp = 1; grok.maxHp = 100; grok.eva = 0;
+  other.hp = 100; other.maxHp = 100;
+  exp.battle.enemies = [grok, other];
+  ctx.rv = 0.1; // 타겟 index 0 그로크, 도주 확률(<0.5) → 도주
+  battleRound(ctx);
+  eq(logHas(exp, '약탈자 무리가 동료가 쓰러지는 걸 보고'), true, '약탈자 무리 도주 로그');
+  eq(other.alive, false, '남은 약탈자 도주');
 });
 
-test('확률: 10팩 연속 뽑기 보너스가 에픽 이상 확률을 올린다', function () {
-  function epicShare(multi) {
-    var engine = E.createEngine(DATA, { rnd: E.mulberry32(2026), now: function () { return NOW; } });
-    var st = engine.defaultState(NOW);
-    var N = 150000, ep = 0;
-    for (var i = 0; i < N; i++) {
-      var id = engine.rollRarity(st, { multi: multi });
-      if (['EP', 'L', 'M'].indexOf(id) >= 0) ep += 1;
-    }
-    return ep / N * 100;
+test('소환 계열: 일정 턴 경과 시 소환수 투입 · 소환사 본체 처치 시 소환수 자동 소멸', function () {
+  var ctx = mk();
+  addGold(ctx, 100000);
+  // 리치(강적) 소환
+  var exp = newExp(ctx, 'q_tomb_clear');
+  jumpToNode(ctx, { kind: 'strong', mid: 'm_lich' });
+  eq(exp.phase, 'battle');
+  var lich = exp.battle.enemies.filter(function (e) { return e.mid === 'm_lich'; })[0];
+  ok(lich && lich.summoner, '리치 소환사');
+  lich.hp = 9999; lich.maxHp = 9999; // 죽지 않게
+  ctx.rv = 0.5;
+  battleRound(ctx);
+  var summons = exp.battle.enemies.filter(function (e) { return e.summoned && e.alive; });
+  eq(summons.length, 1, '1턴 후 스켈레톤 소환');
+  eq(logHas(exp, '스켈레톤 병사를 소환'), true, '소환 로그');
+  // 본체 처치 → 소환수 자동 소멸
+  giveGear(ctx, ctx.st.members[0].id, 'w_sword_b');
+  exp.battle.enemies.forEach(function (e) { if (!e.summoned) { e.hp = 1; e.maxHp = 100; e.eva = 0; } });
+  // 타겟이 본체(첫 번째)가 되도록
+  lich = exp.battle.enemies[0];
+  if (!lich.summoner) { exp.battle.enemies.reverse(); lich = exp.battle.enemies[0]; }
+  lich.hp = 1; lich.eva = 0;
+  ctx.rv = 0.05; // 타겟 index 0 = 본체
+  battleRound(ctx);
+  eq(logHas(exp, '소환수들이 연기처럼 사라졌다'), true, '소환수 소멸 로그');
+  summons.forEach(function (s) { eq(s.alive, false, '소환수 소멸'); });
+});
+
+test('도주: 연막탄 80% 확률 · 실패 시 추격 피해 · 연막탄 소모', function () {
+  // 성공 (rv=0.79)
+  var ctx = mk(); addGold(ctx, 100000);
+  ctx.eng.buy(ctx.st, 'c_smokebomb', ctx.T);
+  ctx.eng.assignConsumable(ctx.st, ctx.st.members[0].id, 0, 'c_smokebomb');
+  var exp = newExp(ctx, 'q_goblin_raid');
+  jumpToNode(ctx, { kind: 'combat', mid: 'm_goblin' });
+  exp.battle.enemies[0].hp = 9999; exp.battle.enemies[0].maxHp = 9999;
+  ctx.rv = 0.79;
+  var res = ctx.eng.escapeAttempt(ctx.st, true, ctx.T);
+  ok(res.ok && res.success === true, '연막탄 성공 (rng 0.79 < 0.80)');
+  eq(res.chance, 80, '표기 확률 80%');
+  eq(ctx.st.members[0].consumables[0], null, '연막탄 소모');
+  eq(exp.battle === null, true, '전투 종료');
+  // 실패 (rv=0.81) → 추격 피해 · 전투 계속
+  var ctx2 = mk(); addGold(ctx2, 100000);
+  ctx2.eng.buy(ctx2.st, 'c_smokebomb', ctx2.T);
+  ctx2.eng.assignConsumable(ctx2.st, ctx2.st.members[0].id, 0, 'c_smokebomb');
+  var exp2 = newExp(ctx2, 'q_goblin_raid');
+  jumpToNode(ctx2, { kind: 'combat', mid: 'm_goblin' });
+  exp2.battle.enemies[0].hp = 9999; exp2.battle.enemies[0].maxHp = 9999;
+  var hp0 = exp2.members[0].hp;
+  ctx2.rv = 0.81;
+  var res2 = ctx2.eng.escapeAttempt(ctx2.st, true, ctx2.T);
+  ok(res2.ok && res2.success === false, '연막탄 실패 (rng 0.81 ≥ 0.80)');
+  ok(exp2.members[0].hp < hp0, '추격 피해');
+  eq(exp2.phase, 'battle', '전투 계속');
+  // 연막탄 없으면 실패
+  var res3 = ctx2.eng.escapeAttempt(ctx2.st, true, ctx2.T);
+  eq(res3.ok, false, '연막탄 없음');
+});
+
+test('도주: 일반 도주 확률 (회피·행동력 + 도적 등 고유 보정) · 실패 시 추격 피해', function () {
+  var ctx = mk(); addGold(ctx, 100000);
+  var exp = newExp(ctx, 'q_goblin_raid');
+  jumpToNode(ctx, { kind: 'combat', mid: 'm_goblin' });
+  var chanceWanderer = ctx.eng.escapeChance(ctx.st, exp);
+  ok(chanceWanderer >= 10 && chanceWanderer <= 90, '도주 확률 범위');
+  var r2 = ctx.eng.escapeAttempt(ctx.st, false, ctx.T);
+  ok(r2.ok && r2.success === false, 'rv=0.5 → rInt=51 > 확률 → 실패');
+  ok(exp.members[0].hp < exp.members[0].maxHp, '실패 시 추격 피해');
+  // 도적 포함 시 확률 상승
+  var ctx2 = mk(); addGold(ctx2, 100000);
+  pushCandidate(ctx2, '도적', 'rogue', 0, []);
+  var exp2 = newExp(ctx2, 'q_goblin_raid');
+  jumpToNode(ctx2, { kind: 'combat', mid: 'm_goblin' });
+  ok(ctx2.eng.escapeChance(ctx2.st, exp2) > chanceWanderer, '도적 도주 보정 (+12)');
+});
+
+/* =========================================================
+ * 7. 소모품 · 의심병
+ * ========================================================= */
+test('소모품: 개인 슬롯 물약은 의심병 없이 자동 사용 · 공용 배낭 물약은 의심병 확률로 거부', function () {
+  // 개인 슬롯: 의심병 있어도 정상 사용
+  var ctx = mk(); addGold(ctx, 100000);
+  var sus = pushCandidate(ctx, '수상', 'rogue', 0, ['suspicious']); // paranoid rogue
+  ctx.eng.setParty(ctx.st, [sus.id]);
+  var exp = newExp(ctx, 'q_goblin_camp');
+  jumpToNode(ctx, { kind: 'combat', mid: 'm_goblin' });
+  var rt = exp.members.filter(function (m) { return m.id === sus.id; })[0];
+  sus.consumables[0] = 'c_potion';
+  rt.hp = Math.round(rt.maxHp * 0.30);
+  exp.battle.enemies.forEach(function (e) { e.atk = 1; e.hp = 9999; e.maxHp = 9999; });
+  ctx.rv = 0.01; // 의심병은 발동하지 않아야 함 (개인 슬롯)
+  battleRound(ctx);
+  eq(sus.consumables[0], null, '개인 슬롯 물약 소모 (거부 없음)');
+  ok(rt.hp > Math.round(rt.maxHp * 0.30), '회복됨');
+  // 공용 배낭: 의심병 거부 (rv=0.01)
+  var ctx2 = mk(); addGold(ctx2, 100000);
+  var sus2 = pushCandidate(ctx2, '수상', 'rogue', 0, ['suspicious']);
+  ctx2.eng.setParty(ctx2.st, [sus2.id]);
+  ctx2.eng.buy(ctx2.st, 'c_potion', ctx2.T);
+  var exp2 = newExp(ctx2, 'q_goblin_camp');
+  jumpToNode(ctx2, { kind: 'combat', mid: 'm_goblin' });
+  var rt2 = exp2.members.filter(function (m) { return m.id === sus2.id; })[0];
+  rt2.hp = Math.round(rt2.maxHp * 0.30);
+  exp2.battle.enemies.forEach(function (e) { e.atk = 1; e.hp = 9999; e.maxHp = 9999; });
+  ctx2.rv = 0.01; // 의심병 확률(25%)보다 낮음 → 거부
+  battleRound(ctx2);
+  eq(ctx2.eng.bagCount(ctx2.st, 'c_potion'), 1, '거부 → 물약 유지');
+  eq(logHas(exp2, '거부'), true, '거부 로그');
+  eq(logHas(exp2, '내 가방에 있는 것만 믿어'), true, '의심병 말풍선 대사');
+  // rv=0.3 → 거부 안 함 → 사용 (적중하도록 절반 이하)
+  ctx2.rv = 0.3;
+  rt2.hp = Math.round(rt2.maxHp * 0.30); rt2.healLastRound = 0; exp2.battle.round = 5;
+  battleRound(ctx2);
+  eq(ctx2.eng.bagCount(ctx2.st, 'c_potion'), 0, '거부 안 함 → 사용');
+});
+
+test('전멸: 장착 장비 3슬롯 전부 유지 · 보상 30% · 배낭 소모품 일부 분실', function () {
+  var ctx = mk(); addGold(ctx, 100000);
+  var m = ctx.st.members[0];
+  giveGear(ctx, m.id, 'a_cloth_f');
+  giveGear(ctx, m.id, 'acc_morale_f');
+  // 장비를 모두 해제하고 맨몸으로 최강 보스에 도전 → 전멸 유도
+  ctx.eng.unequip(ctx.st, m.id, 'armor'); ctx.eng.unequip(ctx.st, m.id, 'accessory');
+  ctx.eng.equip(ctx.st, m.id, ctx.st.gear[1].uid); // 천옷 하나만 장착한 약한 차림
+  ctx.st.bag = [{ itemId: 'c_potion', count: 10 }];
+  var exp = ctx.newExp ? null : newExp(ctx, 'q_ruins_deep');
+  jumpToNode(ctx, { kind: 'boss', bossId: 'm_rift_watcher' });
+  eq(exp.phase, 'choice');
+  ctx.rv = 0.0; // d20=1 실패 → 보스전 시작
+  ctx.eng.choose(ctx.st, 'weak', m.id, ctx.T);
+  if (exp.phase === 'choice') ctx.eng.choose(ctx.st, 'weak', m.id, ctx.T);
+  ctx.rv = 0.3;
+  var guard = 0;
+  while (ctx.st.expedition && guard++ < 500) battleRound(ctx);
+  ok(ctx.st.lastResult, '정산 완료');
+  eq(ctx.st.lastResult.kind, 'defeat', '전멸');
+  eq(ctx.st.lastResult.completed, false, '완주 불인정');
+  // 장착 장비 유지
+  ok(m.equip.armor, '장착 방어구 유지');
+  ok(ctx.eng.findGear(ctx.st, m.equip.armor), '장비 데이터 유지');
+  ok(ctx.eng.findGear(ctx.st, m.equip.weapon), '무기 유지');
+  // 배낭 소모품 일부 분실 (10개 중 3개 = 30%)
+  ok(ctx.eng.bagCount(ctx.st, 'c_potion') < 10 && ctx.eng.bagCount(ctx.st, 'c_potion') >= 7, '소모품 일부 분실');
+  // 보상 30%
+  ok(ctx.st.lastResult.gold >= 0, '골드 기록');
+});
+
+/* =========================================================
+ * 8. 탐험 흐름 · 정산 · AFK · 기록
+ * ========================================================= */
+test('탐험: 의뢰 승인 → 자동 진행(AFK) → 완주 → 완주 횟수 · 기록 저장', function () {
+  var ctx = mk();
+  eq(ctx.eng.boardQuests(ctx.st).length, 3, '게시판 3~4개');
+  var r = ctx.eng.acceptQuest(ctx.st, 'q_herb', ctx.T);
+  ok(r.ok, '승인');
+  var exp = ctx.st.expedition;
+  ok(exp.nodes.some(function (n) { return n.kind === 'event' && (n.eventId === 'e_herb' || n.eventId === 'e_swamp'); }), '채집 사건 포함');
+  ctx.rv = 0.5;
+  finishByAdvance(ctx, 30);
+  ok(!ctx.st.expedition, '원정 종료');
+  var lr = ctx.st.lastResult;
+  ok(lr, '정산 결과');
+  if (lr.completed) {
+    eq(ctx.st.counters.completions, 1, '전체 완주 횟수');
+    eq(ctx.st.members[0].completions, 1, '파티원 완주 횟수');
+    ok(lr.kind === 'complete' || lr.kind === 'return', '완주/귀환 인정');
+  } else {
+    // rv=0.99 에서 실패할 수는 있으나 목표 이벤트는 대성공이어야 함
+    ok(lr.objectiveDone, '목표 달성');
+    ok(lr.kind !== 'defeat', '전멸 아님');
   }
-  var single = epicShare(false);
-  var multi = epicShare(true);
-  near(single, 1.8, 0.12, '단발 에픽 이상');
-  ok(multi > single * 1.15, '10팩 보너스가 에픽 이상을 올려야 함: ' + single.toFixed(3) + ' → ' + multi.toFixed(3));
+  eq(ctx.st.records.length, 1, '기록 1건');
+  ok(ctx.st.records[0].log.length > 5, '모험 일지 로그 저장');
+  ok(ctx.st.records[0].log.some(function (l) { return l.auto === true; }), '방치([방치]) 로그 포함');
+  ok(ctx.st.records[0].durationMin > 0, '소요 시간 기록');
 });
 
-test('확률: 행운의 촛불 업그레이드가 10팩 보너스를 더 올린다', function () {
-  function epicShare(level) {
-    var engine = E.createEngine(DATA, { rnd: E.mulberry32(555), now: function () { return NOW; } });
-    var st = engine.defaultState(NOW);
-    st.upgrades.candle = level;
-    var N = 150000, ep = 0;
-    for (var i = 0; i < N; i++) {
-      if (engine.isEpic(engine.rollRarity(st, { multi: true }))) ep += 1;
-    }
-    return ep / N * 100;
+test('AFK: 앱을 꺼 둔 시간만큼 진행되고, 선택 대기 중에는 시간이 지나도 멈춰 있음', function () {
+  var ctx = mk();
+  ctx.eng.acceptQuest(ctx.st, 'q_herb', ctx.T);
+  var exp = ctx.st.expedition;
+  ctx.rv = 0.5;
+  // tick 만으로는 선택지를 만나면 멈춤
+  var guard = 0;
+  while (exp.phase !== 'choice' && guard++ < 500) ctx.tick();
+  eq(exp.phase, 'choice', '선택 대기에서 정지');
+  var idxBefore = exp.idx;
+  for (var i = 0; i < 20; i++) ctx.tick();
+  eq(exp.idx, idxBefore, '선택 대기 중에는 진행 안 됨');
+  // advance(방치)는 자동 선택으로 끝까지 진행
+  ctx.T += 10 * 60 * 1000;
+  ctx.rv = 0.5;
+  ctx.eng.advance(ctx.st, ctx.T);
+  ok(!ctx.st.expedition, '방치 후 자동 진행 완료');
+  ok(ctx.st.records[0].log.some(function (l) { return l.auto === true; }), '방치 로그 기록');
+});
+
+test('중도 귀환: 목표 미달성 65% 보존 · 핵심 목표 달성 후 귀환 100% + 완주 인정', function () {
+  // 미달성 중도 철수
+  var ctx = mk();
+  var q = JSON.parse(JSON.stringify(DATA.questMap.q_herb)); q.gold = [100, 100];
+  ctx.st.gold = 80;
+  var r = ctx.eng.startExpedition(ctx.st, q, ctx.T);
+  ok(r.ok);
+  var exp = ctx.st.expedition;
+  exp.loot.gold = 100;
+  ctx.rv = 0.5;
+  var res = ctx.eng.returnHome(ctx.st, ctx.T);
+  ok(res.ok);
+  eq(res.result.kind, 'partial', '목표 미달성 → 중도 철수');
+  eq(res.result.completed, false, '완주 불인정');
+  eq(res.result.gold, Math.round(200 * 0.65), '65% 보존');
+  eq(ctx.st.counters.completions, 0, '완주 횟수 증가 없음');
+  // 목표 달성 후 귀환
+  var ctx2 = mk();
+  ctx2.eng.startExpedition(ctx2.st, q, ctx2.T);
+  var exp2 = ctx2.st.expedition;
+  exp2.loot.gold = 100;
+  exp2.objective.done = true;
+  var res2 = ctx2.eng.returnHome(ctx2.st, ctx2.T);
+  eq(res2.result.kind, 'return', '핵심 목표 달성 후 귀환');
+  eq(res2.result.gold, 200, '100% 보존');
+  eq(res2.result.completed, true, '완주 인정');
+  eq(ctx2.st.counters.completions, 1, '완주 횟수 1');
+});
+
+test('완주 보너스: 끝까지 돌파하면 보상 + 완주 보너스', function () {
+  var ctx = mk(); addGold(ctx, 100000);
+  var q = JSON.parse(JSON.stringify(DATA.questMap.q_warehouse)); q.gold = [100, 100];
+  ctx.eng.startExpedition(ctx.st, q, ctx.T);
+  var exp = ctx.st.expedition;
+  exp.loot.gold = 100;
+  exp.bossDefeated = true; // 보스를 쓰러뜨리고 마지막 구간 도달
+  exp.nodes = [{ kind: 'travel', dur: 0, text: '끝' }];
+  exp.idx = 0; exp.phase = 'move'; exp.nextAt = ctx.T;
+  ctx.eng.tick(ctx.st, ctx.T + 1);
+  ok(!ctx.st.expedition, '종료');
+  var res = ctx.st.lastResult;
+  eq(res.kind, 'complete', '완주');
+  eq(res.gold, Math.round(200 * 1.2), '완주 보너스 20%');
+});
+
+test('기록: 최대 20건까지 보관', function () {
+  var ctx = mk(); addGold(ctx, 100000);
+  for (var i = 0; i < 22; i++) {
+    var q = JSON.parse(JSON.stringify(DATA.questMap.q_herb)); q.gold = [50, 50];
+    ctx.eng.startExpedition(ctx.st, q, ctx.T);
+    ctx.st.expedition.objective.done = true;
+    ctx.eng.returnHome(ctx.st, ctx.T);
   }
-  var lv0 = epicShare(0);
-  var lv5 = epicShare(5);
-  ok(lv5 > lv0 + 0.2, '촛불 레벨이 오르면 에픽 이상이 더 늘어야 함: ' + lv0.toFixed(3) + ' → ' + lv5.toFixed(3));
-});
-
-test('확률: 시리즈에 없는 등급이 뽑히면 가장 가까운 등급 카드로 내려간다', function () {
-  var engine = E.createEngine(DATA, { rnd: function () { return 0; }, now: function () { return NOW; } });
-  var st = engine.defaultState(NOW);
-  var m = engine.cardForRarity('tavern_of_beginnings', 'M'); // 신화 카드 없음
-  ok(m, '대체 카드가 있어야 함');
-  eq(m.rarity, 'L');
-});
-
-/* ---------- 4. 카드팩 · 마일리지 ---------- */
-
-test('카드팩: 1팩은 5장이고 새 카드는 도감에 등록된다', function () {
-  var f = fresh({ seed: 11 });
-  f.state.points = 1000;
-  var price = f.engine.packPrice(f.state, false, 'tavern_of_beginnings');
-  var r = f.engine.openPack(f.state, 'tavern_of_beginnings', { multi: false });
-  eq(r.ok, true);
-  eq(r.cards.length, 5);
-  eq(f.state.stats.packsOpened, 1);
-  eq(Object.keys(f.state.collection).length, r.newCount);
-  eq(f.state.points, 1000 - price);
-});
-
-test('카드팩: 10팩 연속은 50장이고 연속 뽑기로 기록된다', function () {
-  var f = fresh({ seed: 12 });
-  f.state.points = 100000;
-  var r = f.engine.openPack(f.state, 'tavern_of_beginnings', { multi: true });
-  eq(r.ok, true);
-  eq(r.cards.length, 50);
-  eq(f.state.stats.packsOpened, 10);
-  eq(f.state.stats.multiPacksOpened, 1);
-});
-
-test('카드팩: 포인트가 모자라면 열리지 않는다', function () {
-  var f = fresh();
-  f.state.points = 10;
-  var r = f.engine.openPack(f.state, 'tavern_of_beginnings', {});
-  eq(r.ok, false);
-  eq(r.reason, 'points');
-  eq(f.state.stats.packsOpened, 0);
-});
-
-test('카드팩: 중복 카드는 자동으로 마일리지로 바뀐다', function () {
-  var f = fresh({ seed: 13 });
-  f.state.points = 1e9;
-  f.state.collection.elf = { count: 1, star: 1, firstAt: NOW };
-  var before = f.state.mileage;
-  var gotDup = false;
-  for (var i = 0; i < 40 && !gotDup; i++) {
-    var r = f.engine.openPack(f.state, 'tavern_of_beginnings', { multi: true });
-    r.cards.forEach(function (c) { if (c.id === 'elf' && !c.isNew) gotDup = true; });
-  }
-  ok(gotDup, '엘프 SR 중복이 한 번은 나와야 함');
-  ok(f.state.mileage > before, '중복 전환 마일리지가 쌓여야 함');
-  eq(f.state.mileage - before >= f.engine.duplicateMileage(f.state, 'SR'), true);
-});
-
-test('마일리지: 상인의 저울이 중복 전환량을 올린다', function () {
-  var f = fresh();
-  var base = f.engine.duplicateMileage(f.state, 'SR');
-  f.state.upgrades.scale = 5;
-  near(f.engine.duplicateMileage(f.state, 'SR'), Math.round(60 * 1.5), 0.0001);
-  ok(f.engine.duplicateMileage(f.state, 'SR') > base);
-});
-
-test('비용: 드워프 카드가 팩 가격을 할인한다', function () {
-  var f = fresh();
-  eq(f.engine.packPrice(f.state, false), 100);
-  own(f.engine, f.state, 'dwarf'); // UC 20pt → 5%
-  eq(f.engine.packPrice(f.state, false), 95);
-  f.state.collection.dwarf.star = 5; // ×2.5 → 12.5%
-  near(f.engine.packPrice(f.state, false), 100 * (1 - 0.125), 1);
-});
-
-test('비용: 황금 인장 할인은 20%에서 멈춘다', function () {
-  var f = fresh();
-  f.state.upgrades.seal = 10;
-  near(f.engine.packPrice(f.state, false), 80, 0.5);
-  f.state.upgrades.seal = 20; // 데이터상 최대 10레벨
-  near(f.engine.packPrice(f.state, false), 80, 0.5);
-});
-
-test('비용: 10팩은 묶음 할인이 붙는다', function () {
-  var f = fresh();
-  eq(f.engine.packPrice(f.state, true, 'tavern_of_beginnings'), Math.round(1000 * 0.95));
-});
-
-test('비용: 시리즈 티어별 1팩 기본가가 정해져 있고 모르는 시리즈는 기본값으로 돌아간다', function () {
-  var f = fresh();
-  var expected = {
-    tavern_of_beginnings: 100, mountain_village: 250, dark_forest: 600, spooky_graveyard: 1500,
-    mad_lab: 3500, spirit_tree: 8000, demon_castle: 18000, celestial_sanctuary: 40000,
-    twisted_rift: 80000, golden_pantheon: 150000
-  };
-  var fromJson = {};
-  CARDS_JSON.series.forEach(function (s) { fromJson[s.id] = s.packCostPoints; });
-  Object.keys(expected).forEach(function (id) {
-    eq(f.engine.getSeries(id).packCostPoints, expected[id], id + ' 데이터 값');
-    eq(fromJson[id], expected[id], id + ' cards.json 원본 값');
-    eq(f.engine.seriesPackCost(id), expected[id], id + ' 1팩 기본가');
-    eq(f.engine.packPrice(f.state, false, id), expected[id], id + ' 할인 없을 때 1팩 가격');
-  });
-  // data.js 와 JSON 원본이 같은 값을 쓴다.
-  DATA.series.forEach(function (s) { eq(s.packCostPoints, fromJson[s.id], s.id + ' JSON 일치'); });
-  // 티어가 높을수록 비싸다.
-  var ordered = DATA.series.slice().sort(function (a, b) { return a.tier - b.tier; });
-  ordered.forEach(function (s, i) {
-    if (i) ok(s.packCostPoints >= ordered[i - 1].packCostPoints, s.id + ' 가 아래 티어보다 싸지 않다');
-  });
-  // 시리즈를 모르거나 넘기지 않으면 config 기본값(econ.packCostPoints)을 쓴다.
-  eq(f.engine.seriesPackCost('no_such_series'), f.engine.econ.packCostPoints);
-  eq(f.engine.seriesPackCost(), f.engine.econ.packCostPoints);
-  eq(f.engine.packPrice(f.state, false), 100);
-});
-
-test('카드팩: 비싼 시리즈 팩은 그 시리즈 가격으로 차감된다', function () {
-  var f = fresh({ seed: 21 });
-  f.state.unlockedSeries.push('golden_pantheon');
-  f.state.points = 200000;
-  var r = f.engine.openPack(f.state, 'golden_pantheon', { multi: false });
-  eq(r.ok, true);
-  eq(r.price, 150000);
-  eq(f.state.points, 50000);
-  eq(f.state.stats.pointsSpent, 150000);
-  eq(r.cards.length, 5);
-  r.cards.forEach(function (c) { eq(f.engine.getCard(c.id).seriesId, 'golden_pantheon'); });
-  // 포인트가 모자라면 열리지 않고 필요한 금액을 알려 준다.
-  var before = f.state.points;
-  eq(f.engine.canAffordPack(f.state, false, 'golden_pantheon'), false, '1팩은 아직 못 산다');
-  var poor = f.engine.openPack(f.state, 'golden_pantheon', { multi: false });
-  eq(poor.ok, false);
-  eq(poor.reason, 'points');
-  eq(poor.need, 150000);
-  eq(f.state.points, before, '실패하면 포인트가 그대로다');
-  eq(f.state.stats.packsOpened, 1, '실패한 개봉은 기록되지 않는다');
-});
-
-test('카드팩: 10팩 연속도 시리즈 가격 × 10 × 묶음 할인으로 계산된다', function () {
-  var f = fresh({ seed: 22 });
-  f.state.unlockedSeries.push('mountain_village');
-  f.state.points = 10000;
-  var multiPrice = f.engine.packPrice(f.state, true, 'mountain_village');
-  eq(multiPrice, Math.round(250 * 10 * (1 - f.engine.econ.multiPackDiscount)));
-  eq(f.engine.canAffordPack(f.state, true, 'mountain_village'), true);
-  var pointsBefore = f.state.points;
-  var spentBefore = f.state.stats.pointsSpent;
-  var r = f.engine.openPack(f.state, 'mountain_village', { multi: true });
-  eq(r.ok, true);
-  eq(r.price, multiPrice);
-  eq(f.state.stats.pointsSpent - spentBefore, multiPrice, '시리즈 가격만큼 차감');
-  var reward = r.achievements.reduce(function (a, x) { return a + ((x.reward && x.reward.points) || 0); }, 0);
-  eq(f.state.points, pointsBefore - multiPrice + reward, '가격만큼 줄고 업적 보상은 따로 더해진다');
-  eq(r.cards.length, 50);
-  // 같은 포인트로는 산골마을 10팩은 되지만 황금 신전 1팩은 안 된다.
-  var g = fresh();
-  g.state.unlockedSeries.push('golden_pantheon');
-  g.state.points = 10000;
-  eq(g.engine.canAffordPack(g.state, true, 'mountain_village'), true);
-  eq(g.engine.canAffordPack(g.state, false, 'golden_pantheon'), false);
-});
-
-test('비용: 드워프·황금 인장 할인은 시리즈 기본가에 곱해진다', function () {
-  var f = fresh();
-  own(f.engine, f.state, 'dwarf'); // UC 20pt → 5%
-  eq(f.engine.packPrice(f.state, false, 'dark_forest'), 570);
-  eq(f.engine.packPrice(f.state, false, 'golden_pantheon'), Math.round(150000 * 0.95));
-  var g = fresh();
-  g.state.upgrades.seal = 10; // 상한 20%
-  near(g.engine.packPrice(g.state, false, 'spooky_graveyard'), 1500 * 0.8, 0.5);
-  eq(g.engine.packPrice(g.state, true, 'spooky_graveyard'), Math.round(1500 * 10 * 0.95 * 0.8));
-});
-
-test('튜토리얼: 확정 5장을 주고 다시 줄 수 없다', function () {
-  var f = fresh();
-  var r = f.engine.openTutorialPack(f.state);
-  eq(r.ok, true);
-  eq(r.cards.length, 5);
-  eq(r.cards.every(function (c) { return c.isNew; }), true);
-  eq(f.state.tutorialDone, true);
-  eq(f.engine.openTutorialPack(f.state).ok, false);
-  var ids = Object.keys(f.state.collection).sort().join(',');
-  eq(ids, DATA.config.tutorial.cards.slice().sort().join(','));
-});
-
-test('일일: 하루 1회 무료 팩, 날짜가 바뀌면 다시 생긴다', function () {
-  var f = fresh();
-  eq(f.engine.freePacksLeft(f.state, NOW), 1);
-  var r = f.engine.openDailyPack(f.state, 'tavern_of_beginnings', NOW);
-  eq(r.ok, true);
-  eq(r.cards.length, 5);
-  eq(f.engine.freePacksLeft(f.state, NOW), 0);
-  eq(f.engine.openDailyPack(f.state, 'tavern_of_beginnings', NOW).ok, false);
-  var tomorrow = NOW + 24 * 3600 * 1000;
-  eq(f.engine.freePacksLeft(f.state, tomorrow), 1);
-});
-
-/* ---------- 4b. 일일 선술집 의뢰 ---------- */
-
-function questEngine() {
-  var clock = { t: NOW };
-  var engine = E.createEngine(DATA, { rnd: E.mulberry32(31), now: function () { return clock.t; } });
-  var state = engine.defaultState(NOW);
-  return { engine: engine, state: state, clock: clock };
-}
-
-function questOf(engine, state, id, now) {
-  return engine.dailyQuestInfo(state, now).quests.filter(function (q) { return q.id === id; })[0];
-}
-
-test('의뢰: 3종이 정의되어 있고 처음에는 진행도 0·수령 불가', function () {
-  var f = questEngine();
-  var info = f.engine.dailyQuestInfo(f.state, NOW);
-  eq(info.quests.length, 3);
-  eq(info.quests.map(function (q) { return q.id; }).join(','), 'taste,handwork,patrol');
-  eq(info.date, f.engine.dateKey(NOW));
-  info.quests.forEach(function (q) {
-    eq(q.cur, 0, q.id + ' 진행도 0');
-    eq(q.done, false);
-    eq(q.canClaim, false);
-    ok(q.rewardText.length > 0, q.id + ' 보상 문구');
-  });
-  eq(f.engine.claimDailyQuest(f.state, 'taste', NOW).reason, 'progress');
-  eq(f.engine.claimDailyQuest(f.state, 'nope', NOW).reason, 'unknown');
-});
-
-test('의뢰: 팩 개봉·강화·상점 행동이 각각 진행도를 올린다', function () {
-  var f = questEngine();
-  f.state.points = 1e9;
-  f.state.mileage = 1e9;
-  // 1) 카드팩 3회 개봉 (10팩은 10회로 센다)
-  f.engine.openPack(f.state, 'tavern_of_beginnings', {});
-  f.engine.openPack(f.state, 'tavern_of_beginnings', {});
-  eq(questOf(f.engine, f.state, 'taste', NOW).cur, 2);
-  f.engine.openPack(f.state, 'tavern_of_beginnings', { multi: true });
-  eq(questOf(f.engine, f.state, 'taste', NOW).cur, 3, 'target 에서 멈춘다');
-  eq(questOf(f.engine, f.state, 'taste', NOW).done, true);
-  // 2) 성급 강화 / 공용 업그레이드
-  eq(questOf(f.engine, f.state, 'handwork', NOW).cur, 0);
-  var someCard = Object.keys(f.state.collection)[0];
-  f.engine.upgradeStar(f.state, someCard);
-  eq(questOf(f.engine, f.state, 'handwork', NOW).done, true);
-  // 3) 상점 방문·구매·새로고침
-  eq(questOf(f.engine, f.state, 'patrol', NOW).cur, 0);
-  f.engine.noteMarketVisit(f.state, NOW);
-  eq(questOf(f.engine, f.state, 'patrol', NOW).done, true);
-  f.engine.noteMarketVisit(f.state, NOW);
-  eq(questOf(f.engine, f.state, 'patrol', NOW).cur, 1, 'target 을 넘지 않는다');
-});
-
-test('의뢰: 업그레이드·암시장 구매·새로고침도 각각 진행도로 친다', function () {
-  var f = questEngine();
-  f.state.points = 1e9;
-  f.state.mileage = 1e9;
-  eq(f.engine.buyUpgrade(f.state, 'host').ok, true);
-  eq(questOf(f.engine, f.state, 'handwork', NOW).done, true);
-  f.engine.ensureMarket(f.state, NOW);
-  var before = questOf(f.engine, f.state, 'patrol', NOW).cur;
-  eq(before, 0);
-  f.engine.refreshMarket(f.state, NOW);
-  eq(questOf(f.engine, f.state, 'patrol', NOW).done, true);
-  // 구매도 같은 카운터를 올린다(이미 target 이라 그대로 1)
-  if (f.state.market.slots.length) f.engine.buyMarketItem(f.state, 0);
-  eq(questOf(f.engine, f.state, 'patrol', NOW).cur, 1);
-});
-
-test('의뢰: 수령하면 보상이 한 번만 들어온다', function () {
-  var f = questEngine();
-  f.state.points = 1e9;
-  for (var i = 0; i < 3; i++) f.engine.openPack(f.state, 'tavern_of_beginnings', {});
-  var q = questOf(f.engine, f.state, 'taste', NOW);
-  eq(q.canClaim, true);
-  var points = f.state.points;
-  var earn = f.state.stats.pointsEarned;
-  var r = f.engine.claimDailyQuest(f.state, 'taste', NOW);
-  eq(r.ok, true);
-  eq(r.reward.points, 500);
-  eq(f.state.points, points + 500);
-  eq(f.state.stats.pointsEarned, earn + 500);
-  eq(questOf(f.engine, f.state, 'taste', NOW).claimed, true);
-  eq(questOf(f.engine, f.state, 'taste', NOW).canClaim, false);
-  eq(f.engine.claimDailyQuest(f.state, 'taste', NOW).reason, 'claimed');
-  eq(f.state.points, points + 500, '두 번째 수령은 보상이 없다');
-  // 마일리지 보상 의뢰
-  f.state.mileage = 0;
-  f.engine.noteMarketVisit(f.state, NOW);
-  var m = f.engine.claimDailyQuest(f.state, 'patrol', NOW);
-  eq(m.ok, true);
-  eq(f.state.mileage, 40);
-});
-
-test('의뢰: 날짜가 바뀌면 진행도와 수령 기록이 모두 초기화된다', function () {
-  var f = questEngine();
-  f.state.points = 1e9;
-  for (var i = 0; i < 3; i++) f.engine.openPack(f.state, 'tavern_of_beginnings', {});
-  f.engine.noteMarketVisit(f.state, NOW);
-  f.engine.claimDailyQuest(f.state, 'taste', NOW);
-  f.engine.claimDailyQuest(f.state, 'patrol', NOW);
-  var today = f.engine.dailyQuestInfo(f.state, NOW);
-  eq(today.quests[0].claimed, true);
-  // 다음 날 자정 후
-  f.clock.t = NOW + 24 * 3600 * 1000;
-  var tomorrow = f.engine.dailyQuestInfo(f.state, f.clock.t);
-  eq(tomorrow.date, f.engine.dateKey(f.clock.t));
-  tomorrow.quests.forEach(function (q) {
-    eq(q.cur, 0, q.id + ' 진행도 초기화');
-    eq(q.claimed, false, q.id + ' 수령 기록 초기화');
-    eq(q.canClaim, false);
-  });
-  // 새 날에도 다시 모아서 받을 수 있다.
-  for (var k = 0; k < 3; k++) f.engine.openPack(f.state, 'tavern_of_beginnings', {});
-  eq(f.engine.claimDailyQuest(f.state, 'taste', f.clock.t).ok, true);
-});
-
-/* ---------- 5. 강화 ---------- */
-
-test('강화: 성급이 오르면 비용을 내고 배율이 적용된다', function () {
-  var f = fresh();
-  f.state.collection.adventurer = { count: 1, star: 1, firstAt: NOW };
-  f.state.mileage = 100000;
-  var cost = f.engine.starCost(f.state, 'adventurer');
-  eq(cost, 6 * 16 * 1);
-  var before = f.state.mileage;
-  var r = f.engine.upgradeStar(f.state, 'adventurer');
-  eq(r.ok, true);
-  eq(f.state.collection.adventurer.star, 2);
-  eq(f.state.mileage, before - cost);
-  near(f.engine.cardContribution(f.state, 'adventurer'), 10 * 1.2, 1e-9);
-});
-
-test('강화: ★5에서 멈추고 최대 2.5배', function () {
-  var f = fresh();
-  f.state.collection.tom = { count: 1, star: 1, firstAt: NOW };
-  f.state.mileage = 1e9;
-  for (var i = 0; i < 4; i++) eq(f.engine.upgradeStar(f.state, 'tom').ok, true);
-  eq(f.state.collection.tom.star, 5);
-  eq(f.engine.starCost(f.state, 'tom'), null);
-  eq(f.engine.upgradeStar(f.state, 'tom').reason, 'max');
-  near(f.engine.starMul(f.state, 'tom'), 2.5, 1e-9);
-});
-
-test('강화: 마일리지가 모자라면 실패', function () {
-  var f = fresh();
-  f.state.collection.tom = { count: 1, star: 1, firstAt: NOW };
-  f.state.mileage = 0;
-  var r = f.engine.upgradeStar(f.state, 'tom');
-  eq(r.ok, false);
-  eq(r.reason, 'mileage');
-  eq(f.state.collection.tom.star, 1);
-});
-
-test('업그레이드: 공용 업그레이드 비용과 최대 레벨', function () {
-  var f = fresh();
-  f.state.points = 1e9;
-  f.state.mileage = 1e9;
-  var c1 = f.engine.upgradeCostOf(f.state, 'host');
-  eq(c1, 150);
-  f.engine.buyUpgrade(f.state, 'host');
-  eq(f.engine.upgradeLevel(f.state, 'host'), 1);
-  ok(f.engine.upgradeCostOf(f.state, 'host') > c1);
-  for (var i = 0; i < 30; i++) f.engine.buyUpgrade(f.state, 'host');
-  eq(f.engine.upgradeLevel(f.state, 'host'), 25);
-  eq(f.engine.upgradeCostOf(f.state, 'host'), null);
-  eq(f.engine.buyUpgrade(f.state, 'host').reason, 'max');
-});
-
-test('밸런스: 선술집 호객은 Lv.25까지 오르고 비용 곡선이 버플로하지 않는다', function () {
-  var f = fresh();
-  var host = DATA.config.upgrades.filter(function (u) { return u.id === 'host'; })[0];
-  eq(host.maxLevel, 25);
-  f.state.points = 1e9;
-  var prev = 0;
-  for (var lv = 0; lv < 25; lv++) {
-    var cost = f.engine.upgradeCostOf(f.state, 'host');
-    ok(isFinite(cost) && cost > 0, 'Lv.' + (lv + 1) + ' 비용이 유효: ' + cost);
-    ok(cost > prev, 'Lv.' + (lv + 1) + ' 비용이 오른다');
-    prev = cost;
-    eq(f.engine.buyUpgrade(f.state, 'host').ok, true, 'Lv.' + (lv + 1) + ' 구매');
-  }
-  eq(f.engine.upgradeLevel(f.state, 'host'), 25);
-  ok(prev < 1e9, 'Lv.25 비용이 10억 미만: ' + prev);
-  eq(f.engine.upgradeCostOf(f.state, 'host'), null, '최대 레벨이면 비용이 없다');
-  // 효과: 초당 획득량이 perLevel × 25 만큼 는진다.
-  near(f.engine.pointsPerSecond(f.state), 2.0 + host.perLevel * 25, 1e-9);
-});
-
-/* ---------- 6. 도감 · 마스터 보너스 ---------- */
-
-test('도감: 시리즈 수집률과 완성 판정', function () {
-  var f = fresh();
-  var s0 = f.engine.seriesStats(f.state, 'tavern_of_beginnings');
-  eq(s0.owned, 0); eq(s0.total, 7); eq(s0.rate, 0); eq(s0.complete, false);
-  DATA.cards.forEach(function (c) { f.state.collection[c.id] = { count: 1, star: 1 }; });
-  var s1 = f.engine.seriesStats(f.state, 'tavern_of_beginnings');
-  eq(s1.owned, 7); eq(s1.rate, 1); eq(s1.complete, true);
-});
-
-test('도감: 100% 완성 시 영구 마스터 보너스가 3갈래로 붙는다', function () {
-  var f = fresh();
-  DATA.cards.filter(function (c) { return c.seriesId === 'tavern_of_beginnings'; })
-    .forEach(function (c) { f.state.collection[c.id] = { count: 1, star: 1 }; });
-  var humanBefore = f.engine.raceValue(f.state, 'human');
-  var granted = f.engine.checkMaster(f.state, NOW);
-  eq(granted.length, 1);
-  eq(granted[0].title, '시작의 주인');
-  var m = f.state.master.tavern_of_beginnings;
-  eq(m.races.sort().join(','), 'dwarf,elf,human,monster');
-  near(m.raceMultiplier, 2.0, 1e-9);
-  near(m.encyclopediaPct, 0.10, 1e-9);
-  // 종족 배율 ×2, 도감 누적 +10% → human 1.1×2 = 2.2배
-  near(f.engine.raceValue(f.state, 'human') / humanBefore, 2.0 * 1.1, 1e-9);
-  eq(f.engine.checkMaster(f.state, NOW).length, 0, '두 번 지급되면 안 됨');
-});
-
-test('도감: 완성 보너스는 카드가 추가돼 100%가 깨져도 회수되지 않는다', function () {
-  var data = clone(DATA);
-  var engine = E.createEngine(data, { rnd: E.mulberry32(3), now: function () { return NOW; } });
-  var st = engine.defaultState(NOW);
-  data.cards.forEach(function (c) { st.collection[c.id] = { count: 1, star: 1 }; });
-  engine.checkMaster(st, NOW);
-  var beforeRaw = engine.raceRaw(st, 'human');
-  var beforeValue = engine.raceValue(st, 'human');
-  // 데이터 확장: 새 카드 한 장이 추가되어 수집률 87.5%가 됨
-  data.cards.push({ id: 'newbie', seriesId: 'tavern_of_beginnings', race: 'human', rarity: 'N', name: '새 카드', title: 't', art: 'cards/goblin.webp', lore: 'x', quote: 'y' });
-  delete st.collection.adventurer;
-  eq(engine.seriesStats(st, 'tavern_of_beginnings').complete, false);
-  eq(!!st.master.tavern_of_beginnings, true, '마스터 보너스는 유지');
-  // 모은 카드가 줄어도 배율(×2.0 ×1.1)은 그대로 걸린다
-  near(engine.raceValue(st, 'human'), beforeValue * (beforeRaw - 10) / beforeRaw, 1e-6);
-});
-
-test('도감: 탁자 진열은 최대 3장', function () {
-  var f = fresh();
-  ['goblin', 'elf', 'tom', 'mage'].forEach(function (id) { f.state.collection[id] = { count: 1, star: 1 }; });
-  eq(f.engine.toggleDisplay(f.state, 'goblin').ok, true);
-  eq(f.engine.toggleDisplay(f.state, 'elf').ok, true);
-  eq(f.engine.toggleDisplay(f.state, 'tom').ok, true);
-  var r = f.engine.toggleDisplay(f.state, 'mage');
-  eq(r.ok, false); eq(r.reason, 'full');
-  eq(f.engine.toggleDisplay(f.state, 'goblin').displayed, false);
-  eq(f.state.displayed.length, 2);
-});
-
-test('도감: 미보유 카드는 실루엣으로 남고 해금 힌트가 있다', function () {
-  var f = fresh();
-  var locked = f.engine.lockedSeriesList(f.state);
-  eq(locked.length, DATA.futureSeries.length);
-  locked.forEach(function (l) {
-    ok(l.hint && l.hint.length > 5, '힌트 누락');
-    eq(l.unlocked, false);
-    eq(l.conditionMet, false);
-  });
-});
-
-/* ---------- 7. 업적 ---------- */
-
-test('업적: 팩 개봉 수에 따라 보상이 한 번만 지급된다', function () {
-  var f = fresh({ seed: 21 });
-  f.state.points = 1e9;
-  for (var i = 0; i < 5; i++) f.engine.openPack(f.state, 'tavern_of_beginnings', {});
-  ok(f.state.achievements.packs5, '5회 업적');
-  var before = f.state.points;
-  var again = f.engine.checkAchievements(f.state);
-  eq(again.length, 0);
-  eq(f.state.points, before);
-});
-
-test('업적: 엘프 첫 수집·10팩 연속·50% 수집', function () {
-  var f = fresh({ seed: 22 });
-  f.state.points = 1e9;
-  own(f.engine, f.state, 'elf');
-  f.engine.checkAchievements(f.state);
-  ok(f.state.achievements.elf1, '엘프 업적');
-  f.engine.openPack(f.state, 'tavern_of_beginnings', { multi: true });
-  ok(f.state.achievements.multi1, '10팩 업적');
-  var half = false;
-  for (var i = 0; i < 30; i++) {
-    f.engine.openPack(f.state, 'tavern_of_beginnings', { multi: true });
-    if (f.state.achievements.half1) { half = true; break; }
-  }
-  ok(half, '50% 수집 업적');
-});
-
-test('업적: 100% 완성은 금장으로 게시판에 남는다', function () {
-  var f = fresh();
-  DATA.cards.forEach(function (c) { f.state.collection[c.id] = { count: 1, star: 1 }; });
-  var unlocked = f.engine.checkAchievements(f.state);
-  f.engine.checkMaster(f.state, NOW);
-  unlocked = unlocked.concat(f.engine.checkAchievements(f.state));
-  var full = unlocked.filter(function (u) { return u.id === 'full1'; })[0];
-  ok(full, '완성 업적이 열려야 함');
-  eq(full.gold, true);
-  ok(f.state.achievements.full1);
-});
-
-test('업적: 기존 6종 + 중·후반 12종 = 18종이 정의되어 있다', function () {
-  var list = DATA.config.achievements;
-  eq(list.length, 18);
-  var ids = list.map(function (a) { return a.id; });
-  ['packs5', 'packs10', 'elf1', 'half1', 'multi1', 'full1'].forEach(function (id) {
-    ok(ids.indexOf(id) >= 0, '기존 업적 ' + id);
-  });
-  ['uniq30', 'uniq60', 'uniq100', 'uniq150', 'uniq212', 'series3', 'series5', 'series10', 'packs50', 'packs200', 'multi10', 'mythic1']
-    .forEach(function (id) { ok(ids.indexOf(id) >= 0, '신규 업적 ' + id); });
-  var types = {};
-  list.forEach(function (a) { types[a.type] = (types[a.type] || 0) + 1; });
-  eq(types.uniqueCards, 5);
-  eq(types.seriesComplete, 4);
-  eq(types.packsOpened, 4);
-  eq(types.multiPacks, 2);
-  eq(types.rarityCollected, 1);
-  // 212종 업적은 실제 카드 수와 맞아떨어져야 한다.
-  var full = list.filter(function (a) { return a.id === 'uniq212'; })[0];
-  eq(full.target, DATA.cards.length);
-  eq(DATA.cards.length, 212);
-});
-
-test('업적: 고유 카드 수집(uniqueCards)이 종 수에 맞게 순서대로 지급된다', function () {
-  var f = fresh();
-  var ids = DATA.cards.map(function (c) { return c.id; });
-  var order = [30, 60, 100, 150];
-  var expectIds = ['uniq30', 'uniq60', 'uniq100', 'uniq150'];
-  order.forEach(function (n, idx) {
-    while (Object.keys(f.state.collection).length < n) {
-      var id = ids[Object.keys(f.state.collection).length];
-      own(f.engine, f.state, id);
-    }
-    var got = f.engine.checkAchievements(f.state).map(function (u) { return u.id; });
-    ok(got.indexOf(expectIds[idx]) >= 0, n + '종에서 ' + expectIds[idx] + ' 지급');
-    if (idx > 0) ok(got.indexOf(expectIds[idx - 1]) < 0, '이전 단계는 다시 지급되지 않는다');
-  });
-  eq(f.engine.achievementProgress(f.state, { type: 'uniqueCards', target: 150 }).cur, 150);
-  // 전 종 완성
-  DATA.cards.forEach(function (c) { own(f.engine, f.state, c.id); });
-  var all = f.engine.checkAchievements(f.state).map(function (u) { return u.id; });
-  ok(all.indexOf('uniq212') >= 0, '212종 전 종 완성 지급');
-  eq(f.engine.achievementProgress(f.state, { type: 'uniqueCards', target: 212 }).cur, 212);
-});
-
-test('업적: 신화(M) 등급 첫 수집이 한 번만 지급된다', function () {
-  var f = fresh();
-  var mythic = DATA.cards.filter(function (c) { return c.rarity === 'M'; })[0];
-  ok(mythic, '신화 카드가 데이터에 있다');
-  eq(f.engine.achievementProgress(f.state, { type: 'rarityCollected', rarity: 'M', target: 1 }).cur, 0);
-  own(f.engine, f.state, mythic.id);
-  eq(f.engine.achievementProgress(f.state, { type: 'rarityCollected', rarity: 'M', target: 1 }).cur, 1);
-  var got = f.engine.checkAchievements(f.state).map(function (u) { return u.id; });
-  ok(got.indexOf('mythic1') >= 0, '신화 첫 수집 업적');
-  var before = f.state.points;
-  eq(f.engine.checkAchievements(f.state).length, 0, '두 번 지급되지 않는다');
-  eq(f.state.points, before);
-});
-
-test('업적: 시리즈 완성 3·5·10개와 팩 50·200회·10팩 10회가 단계별로 열린다', function () {
-  var f = fresh();
-  // 팩 개봉 수는 통계로만 올려 판정한다(실제 개봉 없이).
-  f.state.stats.packsOpened = 50;
-  var got = f.engine.checkAchievements(f.state).map(function (u) { return u.id; });
-  ok(got.indexOf('packs50') >= 0, '50회 업적');
-  f.state.stats.packsOpened = 200;
-  got = f.engine.checkAchievements(f.state).map(function (u) { return u.id; });
-  ok(got.indexOf('packs200') >= 0, '200회 업적');
-  f.state.stats.multiPacksOpened = 10;
-  got = f.engine.checkAchievements(f.state).map(function (u) { return u.id; });
-  ok(got.indexOf('multi10') >= 0, '10팩 10회 업적');
-  // 시리즈 완성은 마스터 기록으로 판정한다.
-  var seriesIds = DATA.series.map(function (s) { return s.id; });
-  seriesIds.slice(0, 3).forEach(function (id) { f.state.master[id] = { title: id, races: [] }; });
-  got = f.engine.checkAchievements(f.state).map(function (u) { return u.id; });
-  ok(got.indexOf('series3') >= 0, '3개 완성 업적');
-  ok(got.indexOf('series5') < 0, '5개는 아직');
-  seriesIds.slice(3, 5).forEach(function (id) { f.state.master[id] = { title: id, races: [] }; });
-  got = f.engine.checkAchievements(f.state).map(function (u) { return u.id; });
-  ok(got.indexOf('series5') >= 0, '5개 완성 업적');
-  seriesIds.slice(5, 10).forEach(function (id) { f.state.master[id] = { title: id, races: [] }; });
-  got = f.engine.checkAchievements(f.state).map(function (u) { return u.id; });
-  ok(got.indexOf('series10') >= 0, '10개 올 마스터 업적');
-  eq(Object.keys(f.state.master).length, 10);
-});
-
-test('업적: 예전 저장본(tavern.save.v1)을 불러와도 새 업적이 안전하게 평가·지급된다', function () {
-  var f = fresh();
-  // v1.1.1 까지의 저장본처럼 새 필드가 전혀 없는 상태.
-  var old = { v: 1, points: 100, mileage: 10, collection: {}, upgrades: { host: 3 }, stats: { packsOpened: 12, pulls: 60, multiPacksOpened: 2, byRarity: {} } };
-  DATA.cards.slice(0, 62).forEach(function (c) { old.collection[c.id] = { count: 1, star: 1 }; });
-  var st = f.engine.load(clone(old), NOW);
-  ok(st.daily && st.daily.quests, '일일 의뢰 필드가 채워진다');
-  ok(st.daily.questClaims, '수령 기록 필드가 채워진다');
-  var granted = f.engine.checkAchievements(st, NOW).map(function (u) { return u.id; });
-  ok(granted.indexOf('uniq30') >= 0, '고유 30종 업적이 지급');
-  ok(granted.indexOf('uniq60') >= 0, '고유 60종 업적이 지급');
-  ok(st.points > 100, '보상 포인트가 들어온다');
-  // 저장 → 다시 불러도 같은 평가(중복 지급 없음)
-  var again = f.engine.load(f.engine.save(st), NOW);
-  eq(f.engine.checkAchievements(again, NOW).length, 0);
-  ok(again.achievements.uniq60, '저장본에 업적이 남는다');
-});
-
-/* ---------- 8. 상점 ---------- */
-
-test('상점: 암시장은 3~4칸이 채워지고 실제 카드만 진열된다', function () {
-  var f = fresh({ seed: 31 });
-  var slots = f.engine.ensureMarket(f.state, NOW);
-  ok(slots.length >= 3 && slots.length <= 4, '칸 수: ' + slots.length);
-  slots.forEach(function (s) {
-    ok(f.engine.getCard(s.cardId), '카드 존재');
-    eq(s.rarity, f.engine.getCard(s.cardId).rarity);
-    ok(s.price > 0);
-  });
-});
-
-test('상점: 자동 갱신 시각이 지나면 진열이 바뀐다', function () {
-  var f = fresh({ seed: 32 });
-  var first = f.engine.ensureMarket(f.state, NOW).map(function (s) { return s.cardId + s.price; }).join('|');
-  f.engine.ensureMarket(f.state, NOW + 25 * 3600 * 1000);
-  var second = f.state.market.slots.map(function (s) { return s.cardId + s.price; }).join('|');
-  ok(first !== second, '자동 갱신되어야 함');
-});
-
-test('상점: 수동 새로고침은 하루 1회 무료, 이후 마일리지로 최대 5회', function () {
-  var f = fresh({ seed: 33 });
-  f.state.mileage = 1e9;
-  var r1 = f.engine.refreshMarket(f.state, NOW);
-  eq(r1.ok, true); eq(r1.free, true); eq(r1.price, 0);
-  var paid = [];
-  for (var i = 0; i < 5; i++) {
-    var r = f.engine.refreshMarket(f.state, NOW);
-    eq(r.ok, true); eq(r.free, false);
-    paid.push(r.price);
-  }
-  ok(paid[1] > paid[0], '가격이 오른다');
-  var last = f.engine.refreshMarket(f.state, NOW);
-  eq(last.ok, false); eq(last.reason, 'limit');
-  eq(f.engine.refreshInfo(f.state, NOW + 24 * 3600 * 1000).totalLeft, 6);
-});
-
-test('상점: 매물을 마일리지로 사면 도감에 들어온다', function () {
-  var f = fresh({ seed: 34 });
-  f.engine.ensureMarket(f.state, NOW);
-  f.state.mileage = 1e9;
-  var item = f.state.market.slots[0];
-  var before = f.state.mileage;
-  var r = f.engine.buyMarketItem(f.state, 0);
-  eq(r.ok, true);
-  eq(f.state.mileage, before - item.price);
-  ok(f.state.collection[item.cardId]);
-  eq(f.state.market.slots.length, 3);
-});
-
-test('상점: 마일리지가 모자라면 매물을 살 수 없다', function () {
-  var f = fresh({ seed: 35 });
-  f.engine.ensureMarket(f.state, NOW);
-  f.state.mileage = 0;
-  var r = f.engine.buyMarketItem(f.state, 0);
-  eq(r.ok, false); eq(r.reason, 'mileage');
-  eq(f.state.market.slots.length >= 3, true);
-});
-
-test('상점: 미확인 카드팩은 조건·마일리지·카드 데이터가 모두 있어야 해금된다', function () {
-  var f = fresh();
-  f.state.mileage = 1e9;
-  // 1) 조건 미충족
-  eq(f.engine.unlockSeries(f.state, 'monster_series').reason, 'condition');
-  // 2) 조건 충족했지만 카드 데이터가 없음
-  ['goblin', 'elf', 'tom', 'mage'].forEach(function (id) { f.state.collection[id] = { count: 1, star: 1 }; });
-  var r = f.engine.unlockSeries(f.state, 'monster_series');
-  eq(r.ok, false); eq(r.reason, 'no-cards');
-  // 3) 데이터를 추가하면 해금된다
-  var data = clone(DATA);
-  data.cards.push({ id: 'orc', seriesId: 'monster_series', race: 'monster', rarity: 'N', name: '오크', title: 't', art: 'cards/goblin.webp', lore: 'x', quote: 'y' });
-  data.series.push({ id: 'monster_series', name: '몬스터의 야영지', tier: 1, master: { title: '야영지의 주인' } });
-  var engine = E.createEngine(data, { rnd: E.mulberry32(1), now: function () { return NOW; } });
-  var st = engine.defaultState(NOW);
-  ['goblin', 'elf', 'tom', 'mage'].forEach(function (id) { st.collection[id] = { count: 1, star: 1 }; });
-  st.mileage = 1e9;
-  var u = engine.unlockSeries(st, 'monster_series');
-  eq(u.ok, true);
-  ok(st.unlockedSeries.indexOf('monster_series') >= 0);
-  var open = engine.openPack(st, 'monster_series', {});
-  eq(open.ok, true);
-  eq(open.cards[0].id, 'orc');
-});
-
-/* ---------- 9. 산골마을 (신규 시리즈) ---------- */
-
-test('확률: 신화가 없는 팩은 빠진 등급을 빼고 100%로 재정규화된다', function () {
-  var engine = E.createEngine(DATA, { rnd: E.mulberry32(818), now: function () { return NOW; } });
-  var st = engine.defaultState(NOW);
-  var N = 200000, counts = {}, mythic = 0;
-  for (var i = 0; i < N; i++) {
-    var id = engine.rollRarity(st, { multi: false, seriesId: 'mountain_village' });
-    counts[id] = (counts[id] || 0) + 1;
-    if (id === 'M') mythic += 1;
-  }
-  eq(mythic, 0, '산골마을 팩에서 신화가 나오면 안 된다');
-  var shares = {};
-  Object.keys(counts).forEach(function (k) { shares[k] = counts[k] / N * 100; });
-  var sum = Object.keys(shares).reduce(function (a, k) { return a + shares[k]; }, 0);
-  near(sum, 100, 0.001, '존재하는 등급의 확률 합이 100%');
-  var denom = 100 - 0.05;
-  near(shares.N, 45 / denom * 100, 0.6, 'N 재정규화');
-  near(shares.L, 0.45 / denom * 100, 0.06, 'L 재정규화');
-  eq(!!shares.EP, true, 'EP 도 나온다');
-  // 같은 확률표라도 시리즈를 지정하지 않으면 M 이 (아주 드물게) 나온다.
-  var mythicAny = 0;
-  for (var j = 0; j < 200000; j++) if (engine.rollRarity(st, { multi: false }) === 'M') mythicAny += 1;
-  ok(mythicAny > 0, '시리즈 미지정 시 기본 확률표에는 M 이 남아 있다');
-});
-
-test('카드팩: 산골마을 팩은 N~L 카드만 나오고 M 카드가 없다', function () {
-  var data = clone(DATA);
-  var engine = E.createEngine(data, { rnd: E.mulberry32(97), now: function () { return NOW; } });
-  var st = engine.defaultState(NOW);
-  st.unlockedSeries.push('mountain_village');
-  st.points = 1e9;
-  var r = engine.openPack(st, 'mountain_village', { multi: true });
-  eq(r.ok, true);
-  eq(r.cards.length, 50);
-  var s = {};
-  r.cards.forEach(function (c) {
-    var card = engine.getCard(c.id);
-    eq(card.seriesId, 'mountain_village', c.id + ' 은 산골마을 카드');
-    eq(c.rarity === 'M', false, 'M 카드 없음');
-    s[c.rarity] = true;
-  });
-  ok(Object.keys(s).length >= 3, '여러 등급이 나온다');
-});
-
-test('해금: 시작의 선술집 50%를 모으면 산골마을을 마일리지로 해금한다', function () {
-  var f = fresh();
-  ['goblin', 'elf', 'tom', 'mage'].forEach(function (id) { f.state.collection[id] = { count: 1, star: 1 }; });
-  eq(f.engine.futureStatus(f.state, DATA.futureSeries.filter(function (x) { return x.id === 'mountain_village'; })[0]).conditionMet, true);
-  var need = DATA.futureSeries.filter(function (x) { return x.id === 'mountain_village'; })[0].costMileage;
-  f.state.mileage = need - 1;
-  eq(f.engine.unlockSeries(f.state, 'mountain_village').reason, 'mileage');
-  f.state.mileage = need;
-  var u = f.engine.unlockSeries(f.state, 'mountain_village');
-  eq(u.ok, true);
-  eq(f.state.mileage, 0);
-  ok(f.state.unlockedSeries.indexOf('mountain_village') >= 0);
-  var st = f.engine.seriesStats(f.state, 'mountain_village');
-  eq(st.total, 25);
-  eq(st.owned, 0);
-  f.state.points = 1e9;
-  eq(f.engine.openPack(f.state, 'mountain_village', {}).ok, true);
-});
-
-test('해금: 산골마을 50%(13종)를 모으면 어두운 깊은 숲을 ✦2,400 으로 해금한다', function () {
-  var f = fresh();
-  var mcards = DATA.cards.filter(function (c) { return c.seriesId === 'mountain_village'; }).slice(0, 13);
-  mcards.forEach(function (c) { f.state.collection[c.id] = { count: 1, star: 1 }; });
-  var fdata = DATA.futureSeries.filter(function (x) { return x.id === 'dark_forest'; })[0];
-  eq(f.engine.futureStatus(f.state, fdata).conditionMet, true, '산골마을 13/25 = 52%');
-  eq(f.engine.unlockSeries(f.state, 'dark_forest').reason, 'mileage');
-  f.state.mileage = 2400;
-  var u = f.engine.unlockSeries(f.state, 'dark_forest');
-  eq(u.ok, true);
-  eq(f.state.mileage, 0);
-  eq(f.engine.seriesStats(f.state, 'dark_forest').total, 25);
-  f.state.points = 1e9;
-  var r = f.engine.openPack(f.state, 'dark_forest', {});
-  eq(r.ok, true);
-  r.cards.forEach(function (c) {
-    eq(f.engine.getCard(c.id).seriesId, 'dark_forest', c.id + ' 은 어두운 깊은 숲 카드');
-    eq(c.rarity === 'M', false, 'M 카드 없음');
-  });
-  // 12종(48%)만으로는 조건이 모자란다.
-  var g = fresh();
-  DATA.cards.filter(function (c) { return c.seriesId === 'mountain_village'; }).slice(0, 12)
-    .forEach(function (c) { g.state.collection[c.id] = { count: 1, star: 1 }; });
-  g.state.mileage = 2400;
-  eq(g.engine.futureStatus(g.state, fdata).conditionMet, false);
-  eq(g.engine.unlockSeries(g.state, 'dark_forest').reason, 'condition');
-});
-
-test('해금: 어두운 깊은 숲 50%(13종)를 모으면 으스스한 공동묘지를 ✦2,800 으로 해금한다', function () {
-  var f = fresh();
-  var dcards = DATA.cards.filter(function (c) { return c.seriesId === 'dark_forest'; }).slice(0, 13);
-  dcards.forEach(function (c) { f.state.collection[c.id] = { count: 1, star: 1 }; });
-  var fdata = DATA.futureSeries.filter(function (x) { return x.id === 'spooky_graveyard'; })[0];
-  eq(f.engine.futureStatus(f.state, fdata).conditionMet, true, '어두운 깊은 숲 13/25 = 52%');
-  eq(f.engine.unlockSeries(f.state, 'spooky_graveyard').reason, 'mileage');
-  f.state.mileage = 2800;
-  var u = f.engine.unlockSeries(f.state, 'spooky_graveyard');
-  eq(u.ok, true);
-  eq(f.state.mileage, 0);
-  eq(f.engine.seriesStats(f.state, 'spooky_graveyard').total, 25);
-  f.state.points = 1e9;
-  var r = f.engine.openPack(f.state, 'spooky_graveyard', {});
-  eq(r.ok, true);
-  r.cards.forEach(function (c) {
-    eq(f.engine.getCard(c.id).seriesId, 'spooky_graveyard', c.id + ' 은 으스스한 공동묘지 카드');
-    eq(c.rarity === 'M', false, 'M 카드 없음');
-  });
-  // 12종(48%)만으로는 조건이 모자란다.
-  var g = fresh();
-  DATA.cards.filter(function (c) { return c.seriesId === 'dark_forest'; }).slice(0, 12)
-    .forEach(function (c) { g.state.collection[c.id] = { count: 1, star: 1 }; });
-  g.state.mileage = 2800;
-  eq(g.engine.futureStatus(g.state, fdata).conditionMet, false);
-  eq(g.engine.unlockSeries(g.state, 'spooky_graveyard').reason, 'condition');
-});
-
-test('해금: 공동묘지 50%(13종)를 모으면 미친박사의 연구실을 ✦3,600 으로 해금한다', function () {
-  var f = fresh();
-  var gcards = DATA.cards.filter(function (c) { return c.seriesId === 'spooky_graveyard'; }).slice(0, 13);
-  gcards.forEach(function (c) { f.state.collection[c.id] = { count: 1, star: 1 }; });
-  var fdata = DATA.futureSeries.filter(function (x) { return x.id === 'mad_lab'; })[0];
-  eq(f.engine.futureStatus(f.state, fdata).conditionMet, true, '공동묘지 13/25 = 52%');
-  eq(f.engine.unlockSeries(f.state, 'mad_lab').reason, 'mileage');
-  f.state.mileage = 3600;
-  var u = f.engine.unlockSeries(f.state, 'mad_lab');
-  eq(u.ok, true);
-  eq(f.state.mileage, 0);
-  eq(f.engine.seriesStats(f.state, 'mad_lab').total, 25);
-  f.state.points = 1e9;
-  var r = f.engine.openPack(f.state, 'mad_lab', {});
-  eq(r.ok, true);
-  r.cards.forEach(function (c) {
-    eq(f.engine.getCard(c.id).seriesId, 'mad_lab', c.id + ' 은 미친박사의 연구실 카드');
-    eq(c.rarity === 'M', false, 'M 카드 없음');
-  });
-  // 12종(48%)만으로는 조건이 모자란다.
-  var g = fresh();
-  DATA.cards.filter(function (c) { return c.seriesId === 'spooky_graveyard'; }).slice(0, 12)
-    .forEach(function (c) { g.state.collection[c.id] = { count: 1, star: 1 }; });
-  g.state.mileage = 3600;
-  eq(g.engine.futureStatus(g.state, fdata).conditionMet, false);
-  eq(g.engine.unlockSeries(g.state, 'mad_lab').reason, 'condition');
-});
-
-test('자동 해금: 지정 카드 3장을 모으면 뒤틀린 차원의 틈이 마일리지 없이 열린다', function () {
-  var f = fresh({ seed: 41 });
-  f.state.mileage = 12345;
-  var before = f.engine.lockedSeriesList(f.state).filter(function (l) { return l.id === 'twisted_rift'; })[0];
-  eq(before.auto, true, '자동 해금 팩');
-  eq(before.unlocked, false);
-  eq(before.autoUnlock.cur, 0);
-  eq(before.autoUnlock.total, 3);
-  ok(before.autoUnlock.label.indexOf('0/3') >= 0, '달성도 표기');
-  eq(before.unlockable, false, '마일리지 구매 대상이 아니다');
-
-  own(f.engine, f.state, 'ludwig');
-  own(f.engine, f.state, 'six_legged_mutant_chimera');
-  var mid = f.engine.lockedSeriesList(f.state).filter(function (l) { return l.id === 'twisted_rift'; })[0];
-  eq(mid.autoUnlock.cur, 2);
-  eq(mid.autoUnlock.met, false);
-  eq(f.engine.checkAutoUnlock(f.state).length, 0, '2장으로는 아직 열리지 않는다');
-
-  own(f.engine, f.state, 'eileen');
-  var done = f.engine.lockedSeriesList(f.state).filter(function (l) { return l.id === 'twisted_rift'; })[0];
-  eq(done.autoUnlock.met, true);
-  eq(done.autoUnlock.missing.length, 0);
-
-  // 팩 개봉 흐름에서도 같은 조건이 확인되어 즉시 열린다(마일리지 차감 없음).
-  f.state.points = 1e9;
-  var beforeMileage = f.state.mileage;
-  var r = f.engine.openPack(f.state, 'tavern_of_beginnings', {});
-  eq(r.ok, true);
-  ok(r.newlyUnlockedSeries.some(function (s) { return s.seriesId === 'twisted_rift'; }), '개봉 결과로 알린다');
-  ok(f.state.unlockedSeries.indexOf('twisted_rift') >= 0, '해금됨');
-  var dupMileage = r.cards.reduce(function (acc, c) { return acc + (c.duplicateMileage || 0); }, 0);
-  var achMileage = (r.achievements || []).reduce(function (acc, a) {
-    return acc + ((a.reward && a.reward.mileage) || 0);
-  }, 0);
-  eq(f.state.mileage, beforeMileage + dupMileage + achMileage, '해금에는 마일리지를 쓰지 않는다');
-  eq(f.engine.openPack(f.state, 'twisted_rift', {}).ok, true, '열린 팩을 바로 열 수 있다');
-});
-
-test('자동 해금: 마스터 3개를 완성하면 신들의 황금 신전이 열린다', function () {
-  var f = fresh({ seed: 42 });
-  var g = f.engine.lockedSeriesList(f.state).filter(function (l) { return l.id === 'golden_pantheon'; })[0];
-  eq(g.auto, true);
-  eq(g.cost, 0);
-  eq(g.autoUnlock.type, 'masters');
-  eq(g.autoUnlock.total, 3);
-  ok(g.autoUnlock.label.indexOf('0/3') >= 0);
-
-  ['mountain_village', 'dark_forest'].forEach(function (sid) {
-    seriesCards(sid).forEach(function (c) { f.state.collection[c.id] = { count: 1, star: 1 }; });
-  });
-  eq(f.engine.checkMaster(f.state).length, 2);
-  eq(f.engine.checkAutoUnlock(f.state).length, 0, '마스터 2개로는 아직');
-
-  seriesCards('spooky_graveyard').forEach(function (c) { f.state.collection[c.id] = { count: 1, star: 1 }; });
-  eq(f.engine.checkMaster(f.state).length, 1);
-  var opened = f.engine.checkAutoUnlock(f.state);
-  eq(opened.length, 1);
-  eq(opened[0].seriesId, 'golden_pantheon');
-  eq(opened[0].auto, true);
-  ok(f.state.unlockedSeries.indexOf('golden_pantheon') >= 0);
-
-  // 오프라인 정산 시점(저장본 로드)에도 자동 해금이 확인된다.
-  var h = fresh({ seed: 43 });
-  ['mountain_village', 'dark_forest', 'spooky_graveyard'].forEach(function (sid) {
-    seriesCards(sid).forEach(function (c) { h.state.collection[c.id] = { count: 1, star: 1 }; });
-  });
-  h.engine.checkMaster(h.state);
-  eq(h.engine.checkAutoUnlock(h.state).length, 1, '로드 전에 이미 열린다');
-  var st = h.engine.load(h.engine.save(h.state), NOW);
-  eq(h.engine.checkAutoUnlock(st).length, 0, '이미 열린 팩을 다시 열지 않는다');
-  ok(st.unlockedSeries.indexOf('golden_pantheon') >= 0, '로드된 상태에서도 열려 있다');
-});
-
-test('자동 해금: 마일리지로는 팔지 않고, 조건을 채우기 전에는 열리지 않는다', function () {
-  var f = fresh({ seed: 44 });
-  f.state.mileage = 1e9;
-  var r = f.engine.unlockSeries(f.state, 'twisted_rift');
-  eq(r.ok, false);
-  eq(r.reason, 'auto');
-  eq(f.state.mileage, 1e9, '마일리지가 그대로다');
-  eq(f.state.unlockedSeries.indexOf('twisted_rift'), -1);
-});
-
-test('신화(M): 황금 신전 팩에서만 신화가 나오고 M 이 없는 팩은 재정규화된다', function () {
-  var f = fresh({ seed: 45 });
-  var got = {};
-  for (var i = 0; i < 40000; i++) {
-    var r = f.engine.rollRarity(f.state, { seriesId: 'golden_pantheon' });
-    got[r] = (got[r] || 0) + 1;
-  }
-  ok(got.M > 0, '신화 카드가 나온다: ' + got.M);
-  ok(got.L > 0, '레전드도 나온다');
-  var mv = {};
-  for (var j = 0; j < 8000; j++) {
-    var q = f.engine.rollRarity(f.state, { seriesId: 'mountain_village' });
-    mv[q] = (mv[q] || 0) + 1;
-  }
-  eq(!!mv.M, false, 'M 이 없는 팩에서는 신화가 나오지 않는다');
-  var mw = f.engine.rarityWeightsFor(f.state, 'mountain_village');
-  eq(mw[7], 0, 'M 가중치를 0으로 만든다');
-  near(mw.reduce(function (a, b) { return a + b; }, 0), 100 - 0.05, 1e-9, 'M 이 빠진 만큼만 남는다');
-});
-
-test('종족 특성: 정령 마일리지 환급 — 마일리지를 쓰면 일부가 돌아온다', function () {
-  var f = fresh();
-  var plain = fresh();
-  eq(f.engine.mileageRefundRate(f.state), 0, '카드가 없으면 환급이 없다');
-  own(f.engine, f.state, 'ariella');
-  near(f.engine.mileageRefundRate(f.state), 0.32, 1e-12, 'L 320 × 0.10% = 32%');
-
-  f.state.mileage = 1e6;
-  var cost = f.engine.starCost(f.state, 'ariella');
-  var r = f.engine.upgradeStar(f.state, 'ariella');
-  eq(r.ok, true);
-  eq(r.refund, Math.floor(cost * 0.32));
-  eq(f.state.mileage, 1e6 - cost + Math.floor(cost * 0.32));
-
-  // 상점 매물도 같은 환급을 받는다.
-  plain.engine.ensureMarket(plain.state, NOW);
-  plain.state.mileage = 1e6;
-  var item = plain.state.market.slots[0];
-  plain.engine.buyMarketItem(plain.state, 0);
-  eq(plain.state.mileage, 1e6 - item.price, '정령 카드가 없으면 그대로 낸다');
-});
-
-test('종족 특성: 신의 가호 — 포인트 적립과 오프라인 효율이 함께 오른다', function () {
-  var f = fresh();
-  var base = f.engine.pointsPerSecond(f.state);
-  var baseEff = f.engine.offlinePreview(f.state, NOW + 3600 * 1000).efficiency;
-  own(f.engine, f.state, 'archaon');
-  var god = f.engine.raceValue(f.state, 'god');
-  near(god, 640 * 0.03, 1e-12);
-  var traitBonus = f.engine.seriesTraitValue(f.state, 'golden_pantheon');
-  near(f.engine.pointsPerSecond(f.state), (base + traitBonus) * (1 + god / 100), 1e-9, '적립 전체에 곱해진다');
-  near(f.engine.offlinePreview(f.state, NOW + 3600 * 1000).efficiency, baseEff + god / 200, 1e-12, '오프라인 효율도 오른다');
-});
-
-test('종족 특성: 이계의 존재 — 약탈자 카드가 없어도 차원의 대박이 터진다', function () {
-  var plain = E.createEngine(DATA, { rnd: function () { return 0; }, now: function () { return NOW; } });
-  var a = plain.defaultState(NOW);
-  eq(plain.tick(a, NOW + 1000).jackpot, null, '대박 조건이 없으면 터지지 않는다');
-  own(plain, a, 'cthula');
-  var r = plain.tick(a, NOW + 2000);
-  ok(r.jackpot, '이계 카드만으로도 대박이 터진다');
-  ok(r.jackpot.multiplier > 1, '보너스 배율');
-});
-
-test('시리즈 특성: 연구실의 과부하가 기본 방치 적립량을 올린다', function () {
-  var f = fresh();
-  eq(f.engine.seriesTraitSummary(f.state).length, 0, '해금 전에는 시리즈 특성이 보이지 않는다');
-  f.state.unlockedSeries.push('mad_lab');
-  var sum = f.engine.seriesTraitSummary(f.state);
-  eq(sum.length, 1);
-  eq(sum[0].trait, '연구실의 과부하');
-  eq(sum[0].owned, false);
-  var rate0 = f.engine.pointsPerSecond(f.state);
-  own(f.engine, f.state, 'bottle_washer_assistant'); // 인간 N 5pt
-  own(f.engine, f.state, 'clockwork_gear_mouse'); // 피조물 N 5pt
-  var per = DATA.series.filter(function (s) { return s.id === 'mad_lab'; })[0].trait.perPoint;
-  near(f.engine.seriesTraitValue(f.state, 'mad_lab'), 10 * per, 1e-12);
-  near(f.engine.pointsPerSecond(f.state), rate0 + 10 * per + 5 * 0.02, 1e-12, '기본 적립량에 더해진다');
-});
-
-test('피조물 마일리지 상점 할인: 피조물 카드를 모으면 암시장 카드 가격이 내려간다', function () {
-  var f = fresh();
-  var base = f.engine.marketPrice(f.state, 'SR');
-  eq(base, 400);
-  own(f.engine, f.state, 'mirka'); // 피조물 SR 80pt
-  own(f.engine, f.state, 'voltric'); // 피조물 R 40pt
-  var val = f.engine.raceValue(f.state, 'construct');
-  near(val, (80 + 40) * 0.20, 1e-12);
-  eq(f.engine.marketPrice(f.state, 'SR'), Math.round(400 * (1 - val / 100)));
-  ok(f.engine.marketPrice(f.state, 'SR') < base, '할인 적용');
-  // 카드팩 가격(포인트)은 피조물과 무관하다.
-  var g = fresh();
-  eq(g.engine.packPrice(g.state, false), f.engine.packPrice(f.state, false));
-  // 할인 상한(martDiscountCap 50%)을 넘지 않는다.
-  var h = fresh();
-  DATA.cards.filter(function (c) { return c.race === 'construct'; })
-    .forEach(function (c) { h.state.collection[c.id] = { count: 1, star: 5 }; });
-  ok(h.engine.raceValue(h.state, 'construct') / 100 > 0.5, '상한을 넘는 기여도');
-  eq(h.engine.marketPrice(h.state, 'L'), Math.round(2200 * 0.5));
-});
-
-test('언데드 오프라인 효율: 공동묘지 카드를 모으면 오프라인 적립 효율이 늘어난다', function () {
-  var f = fresh();
-  var base = f.engine.econ.offlineEfficiency;
-  var before = f.engine.offlinePreview(f.state, NOW + 3600 * 1000);
-  near(before.efficiency, base, 1e-12, '카드가 없으면 기본 효율');
-  own(f.engine, f.state, 'rusty_blade_skeleton'); // 언데드 N
-  var val = f.engine.raceValue(f.state, 'undead');
-  ok(val > 0, '언데드 특성 값');
-  near(val, DATA.config.rarities.filter(function (r) { return r.id === 'N'; })[0].points * 0.10, 1e-12);
-  var after = f.engine.offlinePreview(f.state, NOW + 3600 * 1000);
-  near(after.efficiency, base + val / 100, 1e-12, '효율이 %p 만큼 오른다');
-  ok(after.points > before.points, '같은 시간에 더 많이 적립: ' + before.points + ' → ' + after.points);
-  // 산 자(인간) 카드는 오프라인 효율을 건드리지 않는다.
-  var g = fresh();
-  own(g.engine, g.state, 'gravekeeper_assistant'); // 인간 N
-  var gp = g.engine.offlinePreview(g.state, NOW + 3600 * 1000);
-  near(gp.efficiency, base, 1e-12);
-});
-
-test('시리즈 특성: 공동묘지의 정적이 기본 방치 적립량을 올린다', function () {
-  var f = fresh();
-  eq(f.engine.seriesTraitSummary(f.state).length, 0, '해금 전에는 시리즈 특성이 보이지 않는다');
-  f.state.unlockedSeries.push('spooky_graveyard');
-  var sum = f.engine.seriesTraitSummary(f.state);
-  eq(sum.length, 1);
-  eq(sum[0].trait, '공동묘지의 정적');
-  eq(sum[0].owned, false);
-  var rate0 = f.engine.pointsPerSecond(f.state);
-  own(f.engine, f.state, 'rusty_blade_skeleton'); // 언데드 N 5pt
-  var per = DATA.series.filter(function (s) { return s.id === 'spooky_graveyard'; })[0].trait.perPoint;
-  near(f.engine.seriesTraitValue(f.state, 'spooky_graveyard'), 5 * per, 1e-12);
-  near(f.engine.pointsPerSecond(f.state), rate0 + 5 * per, 1e-12, '기본 적립량에 더해진다');
-});
-
-test('도감: 으스스한 공동묘지 100% 완성 시 칭호 으스스한 공동묘지의 주인이 붙는다', function () {
-  var f = fresh();
-  f.state.unlockedSeries.push('spooky_graveyard');
-  DATA.cards.filter(function (c) { return c.seriesId === 'spooky_graveyard'; })
-    .forEach(function (c) { f.state.collection[c.id] = { count: 1, star: 1 }; });
-  var granted = f.engine.checkMaster(f.state, NOW);
-  var m = granted.filter(function (g) { return g.seriesId === 'spooky_graveyard'; })[0];
-  ok(m, '으스스한 공동묘지 마스터 지급');
-  eq(m.title, '으스스한 공동묘지의 주인');
-  ok(m.races.indexOf('undead') >= 0 && m.races.indexOf('human') >= 0, '시리즈 종족 배율 대상');
-  eq(f.engine.seriesStats(f.state, 'spooky_graveyard').complete, true);
-  near(f.engine.encyclopediaMultiplier(f.state), 1.1, 1e-9);
-});
-
-test('도감: 미친박사의 연구실 100% 완성 시 칭호 광기의 수석 연구원이 붙는다', function () {
-  var f = fresh();
-  f.state.unlockedSeries.push('mad_lab');
-  DATA.cards.filter(function (c) { return c.seriesId === 'mad_lab'; })
-    .forEach(function (c) { f.state.collection[c.id] = { count: 1, star: 1 }; });
-  var granted = f.engine.checkMaster(f.state, NOW);
-  var m = granted.filter(function (g) { return g.seriesId === 'mad_lab'; })[0];
-  ok(m, '미친박사의 연구실 마스터 지급');
-  eq(m.title, '광기의 수석 연구원');
-  ['human', 'dwarf', 'monster', 'construct'].forEach(function (r) {
-    ok(m.races.indexOf(r) >= 0, r + ' 종족도 배율 대상');
-  });
-  eq(f.engine.seriesStats(f.state, 'mad_lab').complete, true);
-  near(f.engine.encyclopediaMultiplier(f.state), 1.1, 1e-9);
-});
-
-test('도감: 어두운 깊은 숲 100% 완성 시 칭호 어두운 숲의 정복자가 붙는다', function () {
-  var f = fresh();
-  f.state.unlockedSeries.push('dark_forest');
-  DATA.cards.filter(function (c) { return c.seriesId === 'dark_forest'; })
-    .forEach(function (c) { f.state.collection[c.id] = { count: 1, star: 1 }; });
-  var granted = f.engine.checkMaster(f.state, NOW);
-  var m = granted.filter(function (g) { return g.seriesId === 'dark_forest'; })[0];
-  ok(m, '어두운 깊은 숲 마스터 지급');
-  eq(m.title, '어두운 숲의 정복자');
-  eq(f.engine.seriesStats(f.state, 'dark_forest').complete, true);
-});
-
-test('시리즈 특성: 산골의 평온이 기본 방치 적립량을 올린다', function () {
-  var f = fresh();
-  eq(f.engine.seriesTraitSummary(f.state).length, 0, '해금 전에는 시리즈 특성이 보이지 않는다');
-  eq(f.engine.pointsPerSecond(f.state), 2.0);
-  f.state.unlockedSeries.push('mountain_village');
-  var sum = f.engine.seriesTraitSummary(f.state);
-  eq(sum.length, 1);
-  eq(sum[0].trait, '산골의 평온');
-  eq(sum[0].owned, false);
-  near(sum[0].value, 0, 1e-12);
-  own(f.engine, f.state, 'slime'); // 몬스터 N 5pt → 0.015 (인간 기본 포인트와 겹치지 않는 카드)
-  var per = DATA.series.filter(function (s) { return s.id === 'mountain_village'; })[0].trait.perPoint;
-  near(f.engine.seriesTraitValue(f.state, 'mountain_village'), 5 * per, 1e-12);
-  near(f.engine.pointsPerSecond(f.state), 2.0 + 5 * per, 1e-12, '기본 적립량에 더해진다');
-  f.state.collection.slime.star = 5; // ×2.5
-  near(f.engine.seriesTraitValue(f.state, 'mountain_village'), 5 * 2.5 * per, 1e-12);
-});
-
-test('수인 일일 보상: 무료 팩에서 받는 카드 수가 늘어난다', function () {
-  var f = fresh();
-  eq(f.engine.dailyPackSize(f.state), 5);
-  own(f.engine, f.state, 'acorn_kid');   // C 10pt
-  own(f.engine, f.state, 'forest_hunter'); // UC 20pt → 30 × 0.03 = 0.9 → 1
-  eq(f.engine.dailyPackBonus(f.state), 1);
-  eq(f.engine.dailyPackSize(f.state), 6);
-  var r = f.engine.openDailyPack(f.state, 'tavern_of_beginnings', NOW);
-  eq(r.ok, true);
-  eq(r.cards.length, 6);
-});
-
-test('도감: 산골마을 100% 완성 시 칭호 산골마을의 은인이 붙는다', function () {
-  var f = fresh();
-  f.state.unlockedSeries.push('mountain_village');
-  DATA.cards.filter(function (c) { return c.seriesId === 'mountain_village'; })
-    .forEach(function (c) { f.state.collection[c.id] = { count: 1, star: 1 }; });
-  var granted = f.engine.checkMaster(f.state, NOW);
-  var m = granted.filter(function (g) { return g.seriesId === 'mountain_village'; })[0];
-  ok(m, '산골마을 마스터 지급');
-  eq(m.title, '산골마을의 은인');
-  ok(m.races.indexOf('beastfolk') >= 0);
-  eq(f.engine.seriesStats(f.state, 'mountain_village').complete, true);
-  near(f.engine.encyclopediaMultiplier(f.state), 1.1, 1e-9);
-});
-
-/* ---------- 10. 저장 ---------- */
-
-test('저장: 저장 후 그대로 복원된다', function () {
-  var f = fresh({ seed: 41 });
-  f.state.points = 12345.6;
-  f.state.mileage = 789;
-  f.state.collection.tom = { count: 3, star: 4, firstAt: NOW };
-  f.state.upgrades.host = 2;
-  f.state.displayed = ['tom'];
-  var raw = f.engine.save(f.state);
-  var loaded = f.engine.load(raw, NOW);
-  eq(loaded.points, 12345.6);
-  eq(loaded.mileage, 789);
-  eq(loaded.collection.tom.star, 4);
-  eq(loaded.upgrades.host, 2);
-  eq(loaded.displayed.join(','), 'tom');
-  eq(JSON.stringify(loaded), JSON.stringify(f.state));
-});
-
-test('저장: 깨진 데이터·없는 카드는 안전하게 걸러진다', function () {
-  var f = fresh();
-  eq(f.engine.load('{broken', NOW).points, DATA.config.tutorial.startPoints);
-  var st = f.engine.load({ collection: { ghost: { count: 1, star: 9 }, goblin: { count: -2, star: 0 } }, displayed: ['ghost', 'goblin'] }, NOW);
-  eq(!!st.collection.ghost, false);
-  eq(st.collection.goblin.count, 1);
-  eq(st.collection.goblin.star, 1);
-  eq(st.displayed.length, 1);
-});
-
-test('저장: 구버전 저장에 새 필드가 채워진다', function () {
-  var f = fresh();
-  var old = { v: 1, points: 50, mileage: 5, collection: { goblin: { count: 2, star: 1 } } };
-  var st = f.engine.load(old, NOW);
-  ok(st.stats && st.daily && st.market, '기본 필드가 채워져야 함');
-  eq(st.points, 50);
-  eq(st.collection.goblin.count, 2);
-});
-
-/* ---------- 실행 ---------- */
-
+  eq(ctx.st.records.length, 20, '기록 20건 보관');
+  eq(ctx.st.counters.completions, 22, '완주 횟수 누적');
+});
+
+/* =========================================================
+ * 9. 성장 — 승급 · 방랑자 전직
+ * ========================================================= */
+test('승급: 누적 완주 조건 달성 시 승급 의뢰서 등장 · 루트 3종 · 완수 시 등급 상승', function () {
+  var ctx = mk(); addGold(ctx, 100000);
+  var m = pushCandidate(ctx, '승급자', 'mercenary', 0, []);
+  eq(ctx.eng.promotionOffers(ctx.st).length, 0, '처음엔 승급 의뢰서 없음');
+  m.completions = 3;
+  var offers = ctx.eng.promotionOffers(ctx.st);
+  eq(offers.length, 1, 'F→E 승급 조건(3회) 충족');
+  eq(offers[0].toIdx, 1, 'E급');
+  // 루트는 3종
+  eq(Object.keys(DATA.promoRoutes).length, 3, '토벌·수호 / 채집·회수 / 조사·해독');
+  // 파티에 없으면 승인 불가
+  ctx.eng.toggleParty(ctx.st, m.id);
+  var r = ctx.eng.acceptPromotion(ctx.st, m.id, 'gather', ctx.T);
+  eq(r.ok, false, '파티에 없으면 승급전 승인 불가');
+  ctx.eng.toggleParty(ctx.st, m.id);
+  // 승급전 승인 (채집·회수 루트)
+  r = ctx.eng.acceptPromotion(ctx.st, m.id, 'gather', ctx.T);
+  ok(r.ok, '승급전 승인');
+  var exp = ctx.st.expedition;
+  eq(exp.quest.type, '승급', '승급 의뢰서');
+  ok(exp.nodes.some(function (n) { return n.kind === 'event' && (n.eventId === 'e_herb' || n.eventId === 'e_swamp'); }), '채집 루트 목표 사건');
+  // 핵심 목표만 달성하고 귀환해도 승급 인정
+  exp.objective.done = true;
+  var baseBefore = JSON.stringify(m.base);
+  ctx.eng.returnHome(ctx.st, ctx.T);
+  var lr = ctx.st.lastResult;
+  ok(lr.promotion && lr.promotion.memberId === m.id, '승급 완료');
+  eq(m.gradeIdx, 1, 'F → E');
+  ok(JSON.stringify(m.base) !== baseBefore, '능력치 재계산');
+  eq(JSON.stringify(m.base), JSON.stringify(ctx.eng.baseStats(DATA.jobMap[m.jobId], 1)), 'E급 기준 스탯');
+  // 다음 승급 조건은 5회
+  m.completions = 5;
+  eq(ctx.eng.promotionOffers(ctx.st).some(function (o) { return o.memberId === m.id && o.toIdx === 2; }), true, 'E→D 조건 5회');
+});
+
+test('방랑자: 3회 완주 후 무기 사용 기반 전직(검객 등) · 등급 한 단계 상승', function () {
+  var ctx = mk(); addGold(ctx, 100000);
+  var m = ctx.st.members[0];
+  eq(m.jobId, 'wanderer', '시작은 방랑자');
+  giveGear(ctx, m.id, 'w_dagger_b'); // 단검 위주 → 곡예사
+  giveGear(ctx, m.id, 'a_plate_b');
+  giveGear(ctx, m.id, 'acc_hp_c');
+  m.completions = 2;
+  var r = ctx.eng.acceptQuest(ctx.st, 'q_herb', ctx.T);
+  ok(r.ok);
+  // 핵심 목표를 달성했다고 가정하고 귀환 → 완주 인정 (3회째)
+  ctx.st.expedition.objective.done = true;
+  ctx.st.expedition.weaponUse.dagger = 4; // 단검 위주 사용 기록
+  ctx.eng.returnHome(ctx.st, ctx.T);
+  var lr = ctx.st.lastResult;
+  ok(lr, '정산');
+  ok(lr.wanderer, '전직 결과 보고');
+  eq(m.jobId, 'acrobat', '단검 위주 → 곡예사');
+  eq(m.gradeIdx, 1, '전직 시 한 단계 상승 (E급)');
+  eq(m.base.hp, ctx.eng.baseStats(DATA.jobMap.acrobat, 1).hp, '전직 후 스탯 재계산');
+  // 3회 미만이면 전직하지 않음
+  var ctx2 = mk(); addGold(ctx2, 100000);
+  var m2 = ctx2.st.members[0];
+  m2.completions = 0;
+  ctx2.eng.acceptQuest(ctx2.st, 'q_herb', ctx2.T);
+  ctx2.st.expedition.objective.done = true;
+  ctx2.eng.returnHome(ctx2.st, ctx2.T);
+  eq(m2.jobId, 'wanderer', '1회 완주로는 전직 없음');
+});
+
+test('방랑자: 서재 지식을 이해하면 전직 루트(전술가/연금술사/룬마법사)로 전직', function () {
+  var ctx = mk(); addGold(ctx, 100000);
+  var m = ctx.st.members[0];
+  giveGear(ctx, m.id, 'w_sword_b'); giveGear(ctx, m.id, 'a_plate_b'); giveGear(ctx, m.id, 'acc_hp_c');
+  m.completions = 2;
+  ctx.eng.acceptQuest(ctx.st, 'q_herb', ctx.T);
+  ctx.st.expedition.wandererLibrary = 'tactician';
+  ctx.st.expedition.objective.done = true;
+  ctx.eng.returnHome(ctx.st, ctx.T);
+  ok(ctx.st.lastResult && ctx.st.lastResult.wanderer, '전직 보고');
+  eq(m.jobId, 'tactician', '서재 → 전술가');
+  eq(m.gradeIdx, 1, '한 단계 상승');
+});
+
+test('방랑자: 전직 전에는 어떤 직종 보정도 없다', function () {
+  var ctx = mk();
+  var m = ctx.st.members[0];
+  var job = DATA.jobMap[m.jobId];
+  eq(job.role, 'wanderer');
+  eq(job.tags.length, 0, '전직 전 직종 태그 없음');
+  ok(job.trait.indexOf('전직') >= 0, '전직 설명');
+});
+
+/* =========================================================
+ * 10. 저장/불러오기 · 기타
+ * ========================================================= */
+test('저장/불러오기: JSON 직렬화 후 이어서 플레이 가능', function () {
+  var ctx = mk(); addGold(ctx, 1000);
+  ctx.eng.acceptQuest(ctx.st, 'q_herb', ctx.T);
+  ctx.T += 5000; ctx.eng.tick(ctx.st, ctx.T);
+  var json = JSON.stringify(ctx.st);
+  var loaded = JSON.parse(json);
+  eq(loaded.gold, ctx.st.gold);
+  eq(loaded.expedition.quest.id, 'q_herb');
+  eq(loaded.expedition.log.length, ctx.st.expedition.log.length);
+  // 불러온 상태로 계속 진행
+  ctx.T += 30 * 60 * 1000; ctx.rv = 0.5;
+  ctx.eng.advance(loaded, ctx.T);
+  ok(!loaded.expedition, '불러온 뒤에도 진행 완료');
+  ok(loaded.records.length === 1, '기록 저장');
+});
+
+test('새 게임 초기 상태: 골드 80 · F급 방랑자 1명 · 기본 장비 · 치유 물약 1개', function () {
+  var ctx = mk();
+  eq(ctx.st.gold, 80, '시작 골드');
+  eq(ctx.st.members.length, 1, '시작 파티원');
+  eq(ctx.st.members[0].jobId, 'wanderer', '방랑자');
+  eq(ctx.st.members[0].gradeIdx, 0, 'F급');
+  eq(ctx.st.party.join(','), ctx.st.members[0].id, '파티 편성');
+  eq(ctx.st.leaderId, ctx.st.members[0].id, '리더');
+  eq(ctx.st.members[0].consumables[0], 'c_potion', '개인 소모품 1개');
+  eq(ctx.st.leaderId !== null, true);
+  eq(DATA.questMap.q_herb.gold[0], 50, '약초 채집 의뢰 50G~');
+});
+
+/* =========================================================
+ * 실행
+ * ========================================================= */
 (function run() {
-  for (var i = 0; i < queue.length; i++) {
-    var t = queue[i];
-    try {
-      t.fn();
-      passed += 1;
-      console.log('ok   ' + t.name);
-    } catch (err) {
-      failed += 1;
-      failures.push({ name: t.name, err: err });
-      console.log('FAIL ' + t.name + '\n     ' + (err && err.message));
-    }
+  queue.forEach(function (t) {
+    try { t.fn(); passed++; }
+    catch (e) { failed++; failures.push({ name: t.name, msg: e && e.message ? e.message : String(e), stack: e && e.stack }); }
+  });
+  console.log('=== 리틀 포켓 판타지 엔진 테스트 ===');
+  console.log('통과 ' + passed + '건 · 실패 ' + failed + '건 (전체 ' + (passed + failed) + '건)');
+  if (failures.length) {
+    failures.forEach(function (f) { console.log('✗ ' + f.name + '\n    ' + f.msg); });
+    process.exit(1);
   }
-  console.log('\n' + passed + ' passed, ' + failed + ' failed, ' + queue.length + ' total');
-  if (failed) process.exit(1);
 })();

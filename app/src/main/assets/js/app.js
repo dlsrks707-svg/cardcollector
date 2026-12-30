@@ -1,1042 +1,850 @@
-/* 시작의 선술집 — 화면 앱
- *
- * 게임 규칙 계산은 js/engine.js 가 맡고, 이 파일은 그 결과를 화면에 그리고 입력을 받는다.
- * 저장은 localStorage 자동 저장 + 마지막 접속 시각 기반 오프라인 정산.
+/*
+ * 리틀 포켓 판타지 — 화면(UI) 앱
+ * 엔진(engine.js)과 데이터(data.js)를 사용해 DOM 을 그리고, localStorage 에 저장합니다.
  */
 (function () {
   'use strict';
 
-  var DATA = window.TAVERN_DATA;
-  if (!DATA) return;
-  var E = window.TavernEngine.createEngine(DATA);
-  var SAVE_KEY = DATA.config.saveKey || 'tavern.save.v1';
-  var APP_VERSION = '1.2.0';
+  var DATA = window.LPFData;
+  var E = window.LPFEngine;
+  var SAVE_KEY = DATA.app.saveKey;
+  var LS = (function () { try { return window.localStorage; } catch (e) { return null; } })();
+  var GRADES = DATA.grades;
 
-  var $ = function (sel) { return document.querySelector(sel); };
-  var modalRoot = $('#modalRoot');
-  var toastRoot = $('#toastRoot');
-  var tutorialRoot = $('#tutorialRoot');
-
-  var ui = {
-    tab: 'home',
-    series: null,
-    codexSeries: null,
-    revealTimer: null,
-    revealMode: 'all',
-    starFilter: false,
-    tutorialStep: -1,
-    tutorialPaused: false,
-    lastJackpotToast: 0
+  var App = {
+    state: null, eng: null, ui: {}, timer: null, clock: function () { return Date.now(); }
   };
+  window.LPFApp = App;
 
-  function nf(n) { return Math.floor(n || 0).toLocaleString('ko-KR'); }
-  function rf(n) { return (Math.round(n * 10) / 10).toFixed(1); }
+  function eng() { return App.eng; }
+  function st() { return App.state; }
+  function now() { return App.clock(); }
   function esc(s) {
-    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
-      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+    return String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
-  function stars(star) {
-    var s = '';
-    for (var i = 1; i <= 5; i++) s += i <= star ? '★' : '☆';
-    return s;
+  function art(id) { return 'art/' + id + '.webp'; }
+  function fmt(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function fmtMMSS(ms) {
+    var s = Math.max(0, Math.ceil(ms / 1000));
+    var m = Math.floor(s / 60); s = s % 60;
+    return m + ':' + (s < 10 ? '0' : '') + s;
   }
-  function cur(currency) { return currency === 'mileage' ? '✦' : '◈'; }
-  function rarityName(id) {
-    var r = E.getRarity(id);
-    return r ? r.ko : id;
+  function fmtClock(ms) {
+    var s = Math.max(0, Math.floor(ms / 1000));
+    var m = Math.floor(s / 60); s = s % 60;
+    return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+  }
+  function fmtDate(ms) {
+    var d = new Date(ms);
+    var p = function (x) { return (x < 10 ? '0' : '') + x; };
+    return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function gradeCls(g) { return 'g' + g; }
+  function gradeTag(gIdx) { return '<span class="tag grade ' + gradeCls(gIdx) + '">' + GRADES[gIdx].id + '급</span>'; }
+  function jobName(id) { return DATA.jobMap[id] ? DATA.jobMap[id].name : id; }
+  function fmtStats(stats) {
+    var out = [];
+    DATA.statKeys.forEach(function (k) {
+      if (stats[k]) out.push(DATA.statIcons[k] + DATA.statLabels[k] + ' +' + stats[k]);
+    });
+    if (stats.block) out.push('🛡️막기 +' + stats.block + '%');
+    return out.join(' ');
+  }
+  function itemLine(it) {
+    var extra = it.desc ? (' · ' + it.desc) : '';
+    var el = it.element ? ' [' + ({ fire: '화염', ice: '냉기', holy: '신성' }[it.element] || it.element) + ' 속성]' : '';
+    return fmtStats(it.stats || {}) + el + extra;
+  }
+  function quirkChip(qid, withTitle) {
+    var q = DATA.quirkMap[qid]; if (!q) return '';
+    var cls = q.cat === 'weakness' ? 'weak' : q.cat === 'specialty' ? 'spec' : '';
+    return '<span class="quirk-chip ' + cls + '"' + (withTitle ? ' title="' + esc(q.desc) + '"' : '') + '>' + esc(q.name) + '</span>';
   }
 
-  /* ---------------- 저장 ---------------- */
-
-  var state = loadState();
-
-  function loadState() {
-    var raw = null;
-    try { raw = localStorage.getItem(SAVE_KEY); } catch (e) { raw = null; }
-    var st = E.load(raw, Date.now());
-    if (!raw) {
-      st.tutorialDone = false;
-    }
-    // 저장본을 열 때 이미 조건을 채운 자동 해금 팩이 있으면 바로 연다.
-    ui.autoUnlockedOnLoad = E.checkAutoUnlock(st, Date.now());
-    // 예전 저장본으로도 새 업적(고유 카드·신화 수집 등)이 빠짐없이 평가·지급되게 한다.
-    ui.achievementsOnLoad = E.checkAchievements(st, Date.now());
-    return st;
+  function toast(msg) {
+    if (!msg) return;
+    App.ui.toast = msg; App.ui.toastUntil = now() + 2600;
+    var t = document.getElementById('toast');
+    if (t) { t.textContent = msg; t.classList.add('show'); }
   }
 
   function save() {
-    try { localStorage.setItem(SAVE_KEY, E.save(state)); } catch (e) { /* 사생활 보호 모드 등 */ }
+    try { if (LS) LS.setItem(SAVE_KEY, JSON.stringify(App.state)); } catch (e) { /* 저장 실패는 조용히 넘어감 */ }
   }
 
-  /* ---------------- 화면 ---------------- */
-
-  function renderAll() {
-    renderHeader();
-    renderHome();
-    renderPacks();
-    renderCodex();
-    renderUpgrade();
-    renderShop();
-  }
-
-  function renderHeader() {
-    $('#pointsValue').textContent = nf(state.points);
-    $('#mileageValue').textContent = nf(state.mileage);
-    $('#rateValue').textContent = '+' + rf(E.pointsPerSecond(state)) + ' /초';
-    var total = 0, owned = 0;
-    E.allCards().forEach(function (c) {
-      total += 1;
-      if (state.collection[c.id]) owned += 1;
-    });
-    $('#brandSub').textContent = '대백과 ' + owned + '/' + total + ' · v' + APP_VERSION;
-  }
-
-  function setTab(tab) {
-    ui.tab = tab;
-    document.querySelectorAll('.screen').forEach(function (s) {
-      s.classList.toggle('active', s.id === 'screen-' + tab);
-    });
-    document.querySelectorAll('.tab').forEach(function (b) {
-      b.classList.toggle('active', b.getAttribute('data-tab') === tab);
-    });
-    var screen = $('#screen-' + tab);
-    try {
-      if (screen && typeof screen.scrollIntoView === 'function') screen.scrollIntoView({ block: 'start' });
-      window.scrollTo(0, 0);
-    } catch (e) { /* jsdom 등 스크롤 미지원 환경 */ }
-    if (tab === 'shop') { E.noteMarketVisit(state, Date.now()); save(); }
-    if (tab === 'home') renderHome();
-    if (tab === 'packs') renderPacks();
-    if (tab === 'codex') renderCodex();
-    if (tab === 'upgrade') renderUpgrade();
-    if (tab === 'shop') renderShop();
-  }
-
-  /* 홈 */
-  function renderHome() {
-    $('#homePoints').textContent = nf(state.points);
-    $('#homeRate').textContent = '+' + rf(E.pointsPerSecond(state)) + ' 포인트 / 초';
-
-    var banner = $('#offlineBanner');
-    var pend = state.pendingOffline;
-    if (pend && pend.points > 0) {
-      banner.innerHTML =
-        '<div class="offline-banner"><span>자리를 비운 동안<br><b>' + nf(pend.points) + ' 포인트</b>가 쌓였다</span>' +
-        '<button class="btn gold" data-action="claim-offline">받기</button></div>';
+  /* =========================================================
+   * 초기화 · 메인 루프
+   * ========================================================= */
+  function init() {
+    var t = now();
+    var raw = null;
+    try { raw = LS ? LS.getItem(SAVE_KEY) : null; } catch (e) { raw = null; }
+    var state = null;
+    if (raw) { try { state = JSON.parse(raw); if (!state || state.v !== 1) state = null; } catch (e) { state = null; } }
+    var seed = ((t >>> 0) ^ (raw ? raw.length * 2654435761 : 0) ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0;
+    App.eng = E.createEngine(DATA, { seed: seed, now: function () { return App.clock(); } });
+    if (!state) {
+      state = App.eng.newState(t);
     } else {
-      banner.innerHTML = '';
+      // 앱을 꺼 둔 방치 시간 동안의 원정 진행 반영
+      App.eng.advance(state, t);
+      save();
     }
+    App.state = state;
+    App.ui = {
+      screen: state.flags.introSeen ? 'title' : 'intro',
+      tab: 'tavern', shopTab: 'always',
+      modal: null, recordId: null, recordFilter: 'novel',
+      logFilter: 'live', assign: null,
+      seenResult: null,
+      resultOpen: false,
+      confirmReset: false, lastHubRender: 0, hpPrev: {}, toast: '', toastUntil: 0
+    };
+    if (App.timer) { clearInterval(App.timer); App.timer = null; }
+    if (!window.__LPF_NO_AUTOSTART) App.timer = setInterval(loop, 600);
+    toastElHide();
+    render();
+  }
 
-    var row = $('#displayRow');
-    if (!state.displayed.length) {
-      row.innerHTML = [0, 1, 2].map(function () {
-        return '<div class="slot"><span class="slot-hint">도감에서<br>카드를 진열하면<br>여기 놓인다</span></div>';
-      }).join('');
-    } else {
-      var tiles = state.displayed.map(function (id) {
-        var c = E.getCard(id);
-        return c ? '<div class="slot filled">' + cardTile(c) + '</div>' : '';
-      });
-      for (var i = state.displayed.length; i < 3; i++) tiles.push('<div class="slot"><span class="slot-hint">빈자리</span></div>');
-      row.innerHTML = tiles.join('');
+  function toastElHide() {
+    var t = document.getElementById('toast');
+    if (t) { t.classList.remove('show'); }
+  }
+
+  function loop() {
+    if (!App.state || !App.eng) return;
+    var t = now();
+    var ui = App.ui;
+    if (App.state.expedition) {
+      App.eng.tick(App.state, t);
     }
-
-    var stats = E.allCards();
-    var ownedCount = stats.filter(function (c) { return state.collection[c.id]; }).length;
-    var maxRate = 0;
-    E.allSeries().forEach(function (s) { maxRate = Math.max(maxRate, E.seriesStats(state, s.id).rate); });
-    $('#homeStats').innerHTML =
-      '<div class="stat"><b>' + ownedCount + '/' + stats.length + '</b><span>모은 카드</span></div>' +
-      '<div class="stat"><b>' + nf(state.stats.packsOpened) + '</b><span>개봉한 팩</span></div>' +
-      '<div class="stat"><b>' + Math.round(maxRate * 100) + '%</b><span>최고 수집률</span></div>';
-
-    var traitRows = E.traitSummary(state).map(function (t) {
-      return '<div class="trait-row' + (t.owned ? '' : ' off') + '">' +
-        '<span class="tn">' + esc(t.name) + ' · ' + esc(t.trait) + '</span>' +
-        '<span class="tv">' + esc(t.shown) + '</span></div>';
-    });
-    E.seriesTraitSummary(state).forEach(function (t) {
-      traitRows.push('<div class="trait-row series' + (t.owned ? '' : ' off') + '">' +
-        '<span class="tn">' + esc(t.seriesName) + ' · ' + esc(t.trait) + '</span>' +
-        '<span class="tv">' + esc(t.shown) + '</span></div>');
-    });
-    $('#traitList').innerHTML = traitRows.join('');
-
-    var seals = state.unlockedSeries.map(function (id) { return E.getSeries(id); }).filter(Boolean).map(function (s) {
-      var m = state.master[s.id];
-      if (m) return '<div class="seal">' + esc(m.title) + '<br>완성</div>';
-      return '<div class="seal empty">' + esc(s.name) + '<br>미완성</div>';
-    });
-    E.lockedSeriesList(state).slice(0, 2).forEach(function (l) {
-      seals.push('<div class="seal empty">???<br>봉인</div>');
-    });
-    $('#sealRow').innerHTML = seals.join('');
-
-    renderQuests();
-
-    var line = '한 잔 하지. 모험은 그다음이야.';
-    if (state.master.tavern_of_beginnings) line = '대백과에 금장이 찍혔군. 자네가 이 집의 자랑일세.';
-    else if (state.pendingOffline) line = '자리 비운 사이에도 불은 꺼지지 않았지.';
-    else if (!Object.keys(state.collection).length) line = '첫 손님이군. 빈손으로 보내진 않겠네.';
-    $('#tomLine').textContent = line;
-  }
-
-  /* 일일 선술집 의뢰 */
-  function renderQuests() {
-    var box = $('#homeQuests');
-    if (!box) return;
-    var dq = E.dailyQuestInfo(state, Date.now());
-    var ready = dq.quests.filter(function (q) { return q.canClaim; }).length;
-    var dateEl = $('#questDate');
-    if (dateEl) dateEl.textContent = dq.date + (ready > 0 ? ' · 수령 가능 ' + ready + '개' : ' · 자정에 새로');
-    box.innerHTML = dq.quests.map(function (q) {
-      var pct = Math.round(q.rate * 100);
-      var btn;
-      if (q.claimed) btn = '<button class="btn small" disabled>수령 완료</button>';
-      else if (q.canClaim) btn = '<button class="btn small gold" data-action="claim-quest" data-id="' + q.id + '">수령</button>';
-      else btn = '<button class="btn small" disabled>진행 중</button>';
-      return '<div class="quest' + (q.claimed ? ' claimed' : '') + (q.canClaim ? ' ready' : '') + '" data-quest="' + q.id + '">' +
-        '<div class="quest-ic" aria-hidden="true">' + (q.icon || '📜') + '</div>' +
-        '<div class="quest-main">' +
-        '<div class="quest-name">' + esc(q.name) + ' <span class="quest-reward">' + esc(q.rewardText) + '</span></div>' +
-        '<div class="quest-desc">' + esc(q.desc) + '</div>' +
-        '<span class="quest-bar"><i style="width:' + pct + '%"></i></span>' +
-        '<div class="quest-prog">' + q.cur + ' / ' + q.target + (q.claimed ? ' · 완료' : '') + '</div>' +
-        '</div>' + btn + '</div>';
-    }).join('');
-  }
-
-  /* 카드 한 장 */
-  function cardTile(card) {
-    var entry = state.collection[card.id];
-    var owned = !!entry;
-    var star = owned ? entry.star : 1;
-    return '<div class="card' + (owned ? '' : ' unknown') + '" data-rarity="' + card.rarity + '" data-star="' + star + '" ' +
-      'data-action="card-detail" data-id="' + card.id + '">' +
-      '<div class="card-frame">' +
-      '<div class="card-art"><img src="' + card.art + '" alt="' + esc(owned ? card.name : '미보유 카드') + '" loading="lazy"></div>' +
-      '<span class="card-rarity">' + card.rarity + '</span>' +
-      '<div class="card-meta"><span class="card-name">' + (owned ? esc(card.name) : '???') + '</span>' +
-      '<span class="card-stars">' + (owned ? stars(star) : '') + '</span></div>' +
-      '</div></div>';
-  }
-
-  /* 카드팩 */
-  function renderPacks() {
-    var unlocked = state.unlockedSeries.map(function (id) { return E.getSeries(id); }).filter(Boolean);
-    if (state.unlockedSeries.indexOf(ui.series) < 0) ui.series = state.unlockedSeries[0];
-    var sid = ui.series || state.unlockedSeries[0];
-    var s = E.getSeries(sid);
-    $('#packSeries').innerHTML = unlocked.map(function (u) {
-      return '<button class="bookmark' + (u.id === sid ? ' active' : '') + '" data-action="pack-series" data-id="' + u.id + '">' +
-        (state.master[u.id] ? '<span class="gold-dot">❖</span> ' : '') + esc(u.name) + '</button>';
-    }).join('');
-    var price1 = E.packPrice(state, false, sid);
-    var price10 = E.packPrice(state, true, sid);
-    var candleLv = E.upgradeLevel(state, 'candle');
-    var bonusPct = Math.round((DATA.config.economy.multiPackEpicBonus + 0.05 * candleLv) * 100);
-    $('#packHero').innerHTML = s ? (
-      '<div class="pack-hero">' +
-      '<div class="pack-title"><h3>' + esc(s.name) + '</h3><span class="pack-tier">' + (s.tier === 0 ? '기본 오픈' : '티어 ' + s.tier) + '</span></div>' +
-      '<p class="pack-desc">' + esc(s.description || '') + '</p>' +
-      '<div class="pack-prices">' +
-      '<span class="price-tag">1팩(5장) <b>◈ ' + nf(price1) + '</b></span>' +
-      '<span class="price-tag">10팩(50장) <b>◈ ' + nf(price10) + '</b></span>' +
-      '</div>' +
-      '<div class="pack-bonus">10팩 연속: 에픽 이상 확률 +' + bonusPct + '% (행운의 촛불 Lv.' + candleLv + ') · 묶음 5% 할인</div>' +
-      '<div class="btn-row">' +
-      '<button class="btn" data-action="open-pack" data-multi="0"' + (state.points < price1 ? ' disabled' : '') + '>1팩 개봉</button>' +
-      '<button class="btn gold" data-action="open-pack" data-multi="1"' + (state.points < price10 ? ' disabled' : '') + '>10팩 연속 개봉</button>' +
-      '</div></div>'
-    ) : '<div class="panel empty-note">해금된 팩이 아직 없다.</div>';
-
-    var d = E.dailyInfo(state, Date.now());
-    var dailySize = E.dailyPackSize(state);
-    var beastBonus = E.dailyPackBonus(state);
-    $('#dailyPill').textContent = d.freePacksLeft > 0 ? '오늘 ' + d.freePacksLeft + '회 남음' : '내일 다시';
-    $('#dailyText').textContent = d.freePacksLeft > 0
-      ? '하루 한 번, 무료로 ' + dailySize + '장 팩을 받는다.' + (beastBonus > 0 ? ' (수인 일일 보상 +' + beastBonus + '장)' : '')
-      : '오늘 몫은 다 받았다. 내일 다시 찾아오게.';
-    $('#dailyBtn').disabled = d.freePacksLeft <= 0;
-
-    var done = 0;
-    var rows = DATA.config.achievements.map(function (a) {
-      var p = E.achievementProgress(state, a);
-      var got = !!state.achievements[a.id];
-      if (got) done += 1;
-      var pct = Math.min(100, Math.round(p.cur / p.target * 100));
-      var curTxt = p.pct ? Math.round(p.cur * 100) + '%' : nf(p.cur);
-      var tgtTxt = p.pct ? Math.round(p.target * 100) + '%' : nf(p.target);
-      var reward = [];
-      if (a.reward.points) reward.push('◈ ' + nf(a.reward.points));
-      if (a.reward.mileage) reward.push('✦ ' + nf(a.reward.mileage));
-      return '<div class="ach' + (got ? ' done' : '') + '">' +
-        '<span class="ach-name">' + (got ? '✓ ' : '') + (a.gold ? '<span class="gold-mark">❖ </span>' : '') + esc(a.name) + '</span>' +
-        '<span class="ach-reward">' + (got ? '수령 완료' : reward.join(' · ')) + '</span>' +
-        '<span class="ach-desc">' + esc(a.desc) + ' · ' + curTxt + ' / ' + tgtTxt + '</span>' +
-        '<span class="ach-bar"><i style="width:' + pct + '%"></i></span>' +
-        '</div>';
-    });
-    $('#achList').innerHTML = rows.join('');
-    $('#achCount').textContent = done + ' / ' + DATA.config.achievements.length + ' 달성';
-  }
-
-  /* 도감 */
-  function renderCodex() {
-    var unlocked = state.unlockedSeries.map(function (id) { return E.getSeries(id); }).filter(Boolean);
-    if (!ui.codexSeries) ui.codexSeries = unlocked.length ? unlocked[0].id : null;
-    var marks = unlocked.map(function (s) {
-      var m = state.master[s.id];
-      return '<button class="bookmark' + (ui.codexSeries === s.id ? ' active' : '') + '" data-action="codex-series" data-id="' + s.id + '">' +
-        (m ? '<span class="gold-dot">❖</span> ' : '') + esc(s.name) + '</button>';
-    });
-    E.lockedSeriesList(state).forEach(function (l) {
-      marks.push('<button class="bookmark locked' + (l.auto ? ' auto' : '') + '" data-action="locked-hint" data-id="' + l.id + '">' + (l.auto ? '🔓' : '🔒') + ' ???</button>');
-    });
-    $('#bookmarks').innerHTML = marks.join('');
-
-    var sid = ui.codexSeries;
-    var s = E.getSeries(sid);
-    if (!s) { $('#codexBody').innerHTML = '<div class="panel empty-note">아직 펼친 책갈피가 없다.</div>'; return; }
-    var st = E.seriesStats(state, sid);
-    var m = state.master[sid];
-    var cards = E.allCards().filter(function (c) { return c.seriesId === sid; });
-    var next = E.encyclopediaMultiplier(state) + (m ? 0 : s.master.encyclopediaPct);
-
-    $('#codexBody').innerHTML =
-      '<div class="codex-head">' +
-      '<div class="codex-title"><h3>' + esc(s.name) + '</h3>' +
-      (st.mastered ? '<span class="pill">❖ 완성</span>' : '<span class="pill">' + st.owned + '/' + st.total + '</span>') + '</div>' +
-      '<p class="codex-desc">' + esc(s.description || '') + '</p>' +
-      (s.trait ? '<p class="codex-trait">시리즈 특성 · ' + esc(s.trait.name) + ' — ' + esc(s.trait.text) + ' (' + (E.seriesTraitValue(state, sid) > 0 ? '+' + E.seriesTraitValue(state, sid).toFixed(2) + ' ' + esc(s.trait.unit || '') : '미수집') + ')</p>' : '') +
-      '<div class="progress"><i style="width:' + Math.round(st.rate * 100) + '%"></i></div>' +
-      '<div class="progress-label"><span>수집률 ' + Math.round(st.rate * 100) + '%</span><span>' + st.owned + ' / ' + st.total + '</span></div>' +
-      '<div class="master-preview">' +
-      '<span>① 종족 특성 영구 배율 — ' + (m ? '<b>적용 ×' + m.raceMultiplier.toFixed(1) + '</b>' : '완성 시 ×' + (s.master.raceMultiplier || 2).toFixed(1) + ' <span class="hint">(잠금)</span>') + '</span>' +
-      '<span>② 대백과 누적 배율 — ' + (m ? '<b>현재 ×' + E.encyclopediaMultiplier(state).toFixed(2) + '</b>' : '다음 완성 시 ×' + next.toFixed(2)) + '</span>' +
-      '<span>③ 칭호·금장 — ' + (m ? '<b class="done">' + esc(m.title) + ' ❖</b>' : esc((s.master && s.master.title) || '???') + ' <span class="hint">(획득 예정)</span>') + '</span>' +
-      '</div></div>' +
-      '<div class="grid-cards">' + cards.map(cardTile).join('') + '</div>';
-  }
-
-  /* 업그레이드 */
-  function renderUpgrade() {
-    $('#commonUpgrades').innerHTML = DATA.config.upgrades.map(function (u) {
-      var lv = E.upgradeLevel(state, u.id);
-      var cost = E.upgradeCostOf(state, u.id);
-      var maxed = cost === null;
-      var afford = u.currency === 'mileage' ? state.mileage >= cost : state.points >= cost;
-      var pips = '';
-      var dense = u.maxLevel > 12;
-      for (var i = 0; i < u.maxLevel; i++) pips += '<span class="pip' + (i < lv ? ' on' : '') + '"></span>';
-      var effect = '';
-      if (u.id === 'host') effect = '현재 +' + rf(u.perLevel * lv) + ' /초';
-      else if (u.id === 'vault') effect = '최대 ' + E.offlineMaxHours(state) + '시간';
-      else if (u.id === 'candle') effect = '10팩 보너스 +' + Math.round(u.perLevel * lv * 100) + '%';
-      else if (u.id === 'scale') effect = '중복 마일리지 +' + Math.round(u.perLevel * lv * 100) + '%';
-      else if (u.id === 'seal') effect = '팩 비용 -' + Math.round(Math.min(u.cap || 0.2, u.perLevel * lv) * 100) + '%';
-      return '<div class="upg">' +
-        '<div class="upg-ic">' + (u.icon || '✦') + '</div>' +
-        '<div class="upg-main"><div class="upg-name">' + esc(u.name) + ' <span class="hint">Lv.' + lv + '/' + u.maxLevel + '</span></div>' +
-        '<div class="upg-desc">' + esc(u.desc) + '</div>' +
-        '<div class="upg-lv">' + effect + '</div>' +
-        '<div class="pips' + (dense ? ' dense' : '') + '">' + pips + '</div></div>' +
-        '<div class="upg-buy"><button class="btn small' + (afford && !maxed ? ' gold' : '') + '" data-action="buy-upgrade" data-id="' + u.id + '"' +
-        (maxed || !afford ? ' disabled' : '') + '>' + (maxed ? 'MAX' : cur(u.currency) + ' ' + nf(cost)) + '</button></div>' +
-        '</div>';
-    }).join('');
-
-    var owned = E.allCards().filter(function (c) { return state.collection[c.id]; })
-      .sort(function (a, b) {
-        var ra = E.getRarity(a.rarity).order, rb = E.getRarity(b.rarity).order;
-        if (ra !== rb) return rb - ra;
-        return (state.collection[b.id].star || 1) - (state.collection[a.id].star || 1);
-      });
-    var upgradable = owned.filter(function (c) {
-      var cost = E.starCost(state, c.id);
-      return cost !== null && state.mileage >= cost;
-    });
-    var chip = $('#starFilterChip');
-    if (chip) {
-      chip.classList.toggle('on', !!ui.starFilter);
-      chip.setAttribute('aria-pressed', ui.starFilter ? 'true' : 'false');
-      chip.innerHTML = (ui.starFilter ? '✓ 강화 가능만 보기' : '강화 가능만 보기') + ' <b>' + upgradable.length + '</b>';
-    }
-    var starHint = $('#starFilterHint');
-    if (starHint) starHint.textContent = '전체 ' + owned.length + '장 · 지금 바로 강화 가능 ' + upgradable.length + '장';
-    var shown = ui.starFilter ? upgradable : owned;
-    if (!owned.length) {
-      $('#starUpgrades').innerHTML = '<div class="empty-note">아직 보유한 카드가 없다. 카드팩을 먼저 열어 보자.</div>';
-    } else if (!shown.length) {
-      $('#starUpgrades').innerHTML = '<div class="empty-note">지금 마일리지로 바로 올릴 수 있는 카드가 없다. 마일리지를 더 모으거나 필터를 꺼 보자.</div>';
-    } else {
-      $('#starUpgrades').innerHTML = shown.map(function (c) {
-        var entry = state.collection[c.id];
-        var cost = E.starCost(state, c.id);
-        var maxed = cost === null;
-        var afford = !maxed && state.mileage >= cost;
-        return '<div class="star-row">' +
-          '<div class="star-thumb"><img src="' + c.art + '" alt="' + esc(c.name) + '" loading="lazy"></div>' +
-          '<div class="star-info"><div class="nm">' + esc(c.name) + ' <span class="hint">' + rarityName(c.rarity) + '</span></div>' +
-          '<div class="st">' + stars(entry.star) + '</div>' +
-          '<div class="ct">방치 기여 ' + rf(E.cardContribution(state, c.id)) + ' · 획득 ' + nf(entry.count) + '회</div></div>' +
-          '<button class="btn small' + (afford ? ' gold' : '') + '" data-action="star-upgrade" data-id="' + c.id + '"' +
-          (maxed || !afford ? ' disabled' : '') + '>' + (maxed ? '★5 MAX' : '✦ ' + nf(cost)) + '</button>' +
-          '</div>';
-      }).join('');
-    }
-  }
-
-  /* 상점 */
-  function renderShop() {
-    var info = E.refreshInfo(state, Date.now());
-    var freeTxt = info.freeLeft > 0 ? '무료 새로고침 ' + info.freeLeft + '회' : '무료 소진';
-    $('#marketRefresh').innerHTML =
-      '<div class="market-refresh"><span>' + freeTxt + ' · 유료 ' + info.paidLeft + '회 남음 (✦ ' + nf(info.paidCost) + ')</span>' +
-      '<button class="btn small' + (info.totalLeft > 0 && (info.freeLeft > 0 || state.mileage >= info.paidCost) ? ' gold' : '') + '" ' +
-      'data-action="market-refresh"' + (info.totalLeft <= 0 || (info.freeLeft === 0 && state.mileage < info.paidCost) ? ' disabled' : '') + '>새로고침</button></div>';
-
-    // 카드가 준비된 팩과 조건을 채운 팩을 먼저 보여 준다(자리 3칸). 해금이 끝난 팩은 맨 뒤로 보낸다.
-    var lockedAll = E.lockedSeriesList(state).slice();
-    lockedAll.sort(function (a, b) {
-      function rank(l) { return l.unlocked ? 3 : (!l.hasCards ? 2 : (!l.conditionMet ? 1 : 0)); }
-      return rank(a) - rank(b) || a.tier - b.tier;
-    });
-    var locked = lockedAll.slice(0, 3).map(function (l) {
-      // 조건 달성 시 저절로 열리는 팩: 구매 버튼 대신 달성도와 배지를 보여 준다.
-      if (l.auto) {
-        var au = l.autoUnlock || { cur: 0, total: 1, label: '', met: false };
-        var autoPct = au.total ? Math.min(100, Math.round(au.cur / au.total * 100)) : 0;
-        return '<div class="locked-pack auto"><div class="lock-ic">' + (l.unlocked ? '✅' : '🔓') + '</div>' +
-          '<div><div class="nm">' + (l.unlocked ? esc(l.name) : '미확인 카드팩 · 티어 ' + l.tier) +
-          ' <span class="auto-badge">조건 달성 시 자동 해금</span></div>' +
-          '<div class="hn">' + esc(l.hint) + '</div>' +
-          '<div class="prg">달성도 ' + esc(au.label) + '</div>' +
-          '<span class="auto-bar"><i style="width:' + autoPct + '%"></i></span>' +
-          '<button class="btn small" disabled>' + (l.unlocked ? '해금 완료' : (au.met ? '해금 처리 중' : '자동 해금 대기')) + '</button>' +
-          '</div></div>';
-      }
-      var cond = l.conditionRate > 0 ? Math.round(l.conditionRate * 100) + '% / ' + Math.round(l.needRate * 100) + '%' : '조건 미시작';
-      var label, dis = true;
-      if (l.unlocked) { label = '해금 완료'; }
-      else if (!l.conditionMet) { label = '조건 필요'; }
-      else if (!l.hasCards) { label = '카드 준비 중'; }
-      else if (state.mileage < l.cost) { label = '✦ ' + nf(l.cost) + ' 필요'; }
-      else { label = '✦ ' + nf(l.cost) + ' 해금'; dis = false; }
-      return '<div class="locked-pack"><div class="lock-ic">' + (l.unlocked ? '✅' : '🔒') + '</div>' +
-        '<div><div class="nm">' + (l.unlocked ? esc(l.name) : '미확인 카드팩 · 티어 ' + l.tier) + '</div>' +
-        '<div class="hn">' + esc(l.hint) + '</div>' +
-        '<div class="prg">수집 조건 ' + cond + '</div>' +
-        '<button class="btn small" data-action="unlock-series" data-id="' + l.id + '"' + (dis ? ' disabled' : '') + '>' + label + '</button>' +
-        '</div></div>';
-    });
-    $('#lockedPacks').innerHTML = locked.join('') || '<div class="empty-note">모든 팩을 해금했다.</div>';
-
-    E.ensureMarket(state, Date.now());
-    var slots = state.market.slots;
-    $('#marketHint').textContent = slots.length ? '자동 갱신 · 하루 1회 무료' : '';
-    $('#marketSlots').innerHTML = slots.length ? slots.map(function (item, i) {
-      var c = E.getCard(item.cardId);
-      if (!c) return '';
-      var afford = state.mileage >= item.price;
-      return '<div class="market-item">' +
-        '<div class="thumb"><img src="' + c.art + '" alt="' + esc(c.name) + '" loading="lazy"></div>' +
-        '<div><div class="nm">' + esc(c.name) + '</div><div class="rr">' + rarityName(item.rarity) + ' · ' + item.rarity + '</div>' +
-        '<div class="pr">✦ ' + nf(item.price) + '</div>' +
-        '<button class="btn small' + (afford ? ' gold' : '') + '" data-action="market-buy" data-index="' + i + '"' +
-        (afford ? '' : ' disabled') + '>구매</button></div></div>';
-    }).join('') : '<div class="empty-note">오늘의 매물이 없다. 새로고침해 보자.</div>';
-
-    $('#shopSecrets').innerHTML = DATA.config.upgrades.filter(function (u) { return u.currency === 'mileage'; }).map(function (u) {
-      var lv = E.upgradeLevel(state, u.id);
-      var cost = E.upgradeCostOf(state, u.id);
-      var maxed = cost === null;
-      var afford = !maxed && state.mileage >= cost;
-      return '<div class="upg"><div class="upg-ic">' + (u.icon || '✦') + '</div>' +
-        '<div><div class="upg-name">' + esc(u.name) + ' <span class="hint">Lv.' + lv + '/' + u.maxLevel + '</span></div>' +
-        '<div class="upg-desc">' + esc(u.desc) + '</div></div>' +
-        '<button class="btn small' + (afford ? ' gold' : '') + '" data-action="buy-upgrade" data-id="' + u.id + '"' +
-        (maxed || !afford ? ' disabled' : '') + '>' + (maxed ? 'MAX' : '✦ ' + nf(cost)) + '</button></div>';
-    }).join('');
-  }
-
-  /* ---------------- 모달 ---------------- */
-
-  function openModal(html, opts) {
-    var o = opts || {};
-    modalRoot.innerHTML = '<div class="modal-backdrop" data-action="backdrop"><div class="modal" role="dialog" aria-modal="true">' +
-      (o.close === false ? '' : '<button class="modal-close" data-action="close-modal" aria-label="닫기">✕</button>') + html + '</div></div>';
-    modalRoot.scrollTop = 0;
-  }
-  function closeModal() {
-    if (ui.revealTimer) { clearTimeout(ui.revealTimer); ui.revealTimer = null; }
-    modalRoot.innerHTML = '';
-  }
-  function modalOpen() { return !!modalRoot.firstChild; }
-
-  function toast(msg, kind) {
-    var el = document.createElement('div');
-    el.className = 'toast' + (kind === 'gold' ? ' gold' : '');
-    el.textContent = msg;
-    toastRoot.appendChild(el);
-    setTimeout(function () { el.remove(); }, 2400);
-  }
-
-  function showCardDetail(cardId) {
-    var c = E.getCard(cardId);
-    if (!c) return;
-    var entry = state.collection[cardId];
-    var owned = !!entry;
-    var race = E.raceInfo(c.race);
-    var r = E.getRarity(c.rarity);
-    var cost = owned ? E.starCost(state, cardId) : null;
-    var maxed = owned && cost === null;
-    var star = owned ? entry.star : 1;
-    var displayOn = state.displayed.indexOf(cardId) >= 0;
-    var contribution = owned ? E.cardContribution(state, cardId) : 0;
-
-    openModal(
-      '<div class="detail-top"><div class="detail-art card" data-rarity="' + c.rarity + '" data-star="' + star + '">' +
-      '<div class="card-frame"><div class="card-art"><img src="' + c.art + '" alt="' + esc(c.name) + '"></div></div></div>' +
-      '<div class="detail-info"><div class="detail-name">' + esc(owned ? c.name : '???') + '</div>' +
-      '<div class="detail-title">' + esc(owned ? c.title : '아직 모르는 얼굴') + '</div>' +
-      '<div class="detail-stars">' + stars(star) + '</div>' +
-      '<span class="detail-chip">' + (r ? r.ko : c.rarity) + ' · ' + c.rarity + '</span>' +
-      '<span class="detail-chip">' + esc(owned ? (race ? race.name : c.race) : '???') + '</span>' +
-      '<span class="detail-chip">' + (owned ? '획득 ' + nf(entry.count) + '회' : '미보유') + '</span>' +
-      '</div></div>' +
-      '<div class="detail-lore"><span class="race">' + esc(owned && race ? race.name + '의 로어' : '로어') + '</span>' + esc(owned && race ? race.lore : '아직 이 카드의 종족은 밝혀지지 않았다.') + '</div>' +
-      '<div class="detail-lore"><span class="race">카드 이야기</span>' + esc(owned ? c.lore : '아직 대백과에 꽂히지 않은 카드다. 어느 팩에서 나올지 모른다.') + '</div>' +
-      '<p class="detail-quote">“' + esc(c.quote) + '”</p>' +
-      '<div class="detail-rows">' +
-      '<div class="detail-row"><span>방치 기여</span><b>' + (owned ? rf(contribution) + ' pt' : '—') + '</b></div>' +
-      (race ? '<div class="detail-row"><span>' + esc(race.trait.name) + ' 기여</span><b>' + (owned ? rf(contribution * race.trait.perPoint) + ' ' + race.trait.unit : '—') + '</b></div>' : '') +
-      '<div class="detail-row"><span>중복 전환</span><b>✦ ' + nf(E.duplicateMileage(state, c.rarity)) + '</b></div>' +
-      '</div>' +
-      '<div class="modal-actions">' +
-      (owned ? '<button class="btn' + (displayOn ? '' : ' gold') + '" data-action="display-toggle" data-id="' + c.id + '">' + (displayOn ? '진열 해제' : '탁자에 진열') + '</button>' : '') +
-      (owned ? '<button class="btn' + (!maxed && state.mileage >= cost ? ' gold' : '') + '" data-action="star-upgrade" data-id="' + c.id + '"' + (maxed || state.mileage < cost ? ' disabled' : '') + '>' + (maxed ? '★5 MAX' : '✦ ' + nf(cost) + ' 강화') + '</button>' : '') +
-      '</div>'
-    );
-  }
-
-  /* 팩 개봉 연출 */
-  function showReveal(result, title) {
-    if (!result || !result.ok) return;
-    var cards = result.cards;
-    // '✨ NEW X종 · R 이상 Y장' 핵심 요약: 새로 얻은 카드는 종류로, 고등급은 장수로 센다.
-    var newSet = {};
-    cards.forEach(function (c) { if (c.isNew) newSet[c.id] = true; });
-    var newSpecies = Object.keys(newSet).length;
-    function isCore(c) {
-      var r = E.getRarity(c.rarity);
-      return !!c.isNew || (r ? r.order >= 3 : false);
-    }
-    var highPlus = cards.filter(function (c) {
-      var r = E.getRarity(c.rarity);
-      return r ? r.order >= 3 : false;
-    }).length;
-    var coreCount = cards.filter(isCore).length;
-    // 10팩(50장)처럼 결과가 많으면 '핵심만 보기'로 열어 준다.
-    var canToggle = cards.length >= 20;
-    var mode = canToggle && coreCount > 0 && coreCount < cards.length ? 'core' : 'all';
-    ui.revealMode = mode;
-
-    var nodes = cards.map(function (c, i) {
-      var isEp = E.isEpic(c.rarity);
-      return '<div class="reveal-card' + (isEp ? ' epic' : '') + '" data-i="' + i + '"' + (isCore(c) ? ' data-core="1"' : '') + '>' +
-        '<div class="reveal-inner"><div class="reveal-face reveal-back"><span>🍺</span></div>' +
-        '<div class="reveal-face reveal-front"><img src="' + c.art + '" alt="' + esc(c.name) + '" loading="lazy">' +
-        (c.isNew ? '<span class="new">NEW</span>' : '<span class="dup">+✦' + c.duplicateMileage + '</span>') +
-        '<span class="nm">' + esc(c.name) + '</span></div></div></div>';
-    }).join('');
-
-    var filterRow = canToggle ? (
-      '<div class="reveal-filter">' +
-      '<button class="chip' + (mode === 'core' ? ' on' : '') + '" data-action="reveal-filter" data-mode="core">'
-        + '핵심만 보기 (NEW / R+) <b>' + coreCount + '</b></button>' +
-      '<button class="chip' + (mode === 'all' ? ' on' : '') + '" data-action="reveal-filter" data-mode="all">'
-        + '전체 보기 <b>' + cards.length + '</b></button>' +
-      '</div>'
-    ) : '';
-
-    openModal(
-      '<div class="reveal-banner"><span class="rb-new">✨ NEW <b>' + newSpecies + '종</b></span>' +
-      '<span class="rb-high">R 이상 <b>' + highPlus + '장</b></span></div>' +
-      '<div class="reveal-head"><h3>' + esc(title || '카드팩 개봉') + '</h3>' +
-      '<p class="sub">' + cards.length + '장 · 새 카드 <b>' + result.newCount + '</b> · 에픽 이상 <b>' + (result.epicPlus || 0) + '</b></p></div>' +
-      filterRow +
-      '<div class="reveal-grid' + (mode === 'core' ? ' core-only' : '') + '" id="revealGrid">' + nodes + '</div>' +
-      (canToggle && coreCount === 0 ? '<p class="reveal-empty-note">이번 팩에는 새 카드도 R 이상도 없다. <b>전체 보기</b>로 확인하자.</p>' : '') +
-      '<div class="reveal-summary" id="revealSummary"></div>' +
-      '<div class="modal-actions"><button class="btn" data-action="reveal-skip">모두 펼치기</button>' +
-      '<button class="btn gold" data-action="reveal-done">확인</button></div>'
-    );
-
-    var all = Array.prototype.slice.call(modalRoot.querySelectorAll('.reveal-card'));
-    var i = 0;
-    var batch = cards.length > 20 ? 5 : 1;
-    var speed = cards.length > 20 ? 75 : 240;
-    var epicSeen = 0;
-    function step() {
-      if (i >= all.length) { finish(); return; }
-      for (var k = 0; k < batch && i < all.length; k++, i++) {
-        (function (idx) {
-          var el = all[idx];
-          el.classList.add('done');
-          var card = cards[idx];
-          if (E.isEpic(card.rarity)) {
-            epicSeen += 1;
-            flare();
-          }
-        })(i);
-      }
-      ui.revealTimer = setTimeout(step, speed);
-    }
-    function finish() {
-      if (ui.revealTimer) { clearTimeout(ui.revealTimer); ui.revealTimer = null; }
-      all.forEach(function (el) { el.classList.add('done'); });
-      var dupMileage = cards.reduce(function (a, c) { return a + (c.duplicateMileage || 0); }, 0);
-      var sum = $('#revealSummary');
-      if (sum) sum.innerHTML = '<span>새 카드 <b>' + result.newCount + '</b></span>' +
-        '<span>중복 전환 <b>✦ ' + nf(dupMileage) + '</b></span>' +
-        '<span>에픽 이상 <b>' + (result.epicPlus || 0) + '</b></span>';
-    }
-    ui._revealFinish = finish;
-    step();
-  }
-
-  function flare() {
-    var el = document.createElement('div');
-    el.className = 'flare';
-    document.body.appendChild(el);
-    setTimeout(function () { el.remove(); }, 850);
-  }
-
-  function finishReveal() {
-    if (ui._revealFinish) ui._revealFinish();
-    ui._revealFinish = null;
-  }
-
-  // 10팩 결과의 '핵심만 보기(NEW / R+)' ↔ '전체 보기' 전환
-  function setRevealMode(mode) {
-    ui.revealMode = mode;
-    var grid = $('#revealGrid');
-    if (grid) grid.classList.toggle('core-only', mode === 'core');
-    Array.prototype.slice.call(modalRoot.querySelectorAll('.reveal-filter .chip')).forEach(function (b) {
-      b.classList.toggle('on', b.getAttribute('data-mode') === mode);
-    });
-    // 전체로 바꾸면 숨어 있던 카드까지 기다리지 않고 바로 넘긴다.
-    if (mode === 'all') finishReveal();
-  }
-
-  /* 완성 연출 */
-  function showMaster(granted) {
-    var m = granted[0];
-    var s = E.getSeries(m.seriesId);
-    openModal(
-      '<div class="master-modal"><div class="gold-seal-big">금장<br>' + esc(m.title) + '</div>' +
-      '<h3>대백과에 금장이 찍혔다</h3>' +
-      '<p class="sub">' + esc(s ? s.name : '') + ' 시리즈 100% 완성</p>' +
-      '<div class="master-rows">' +
-      '<span>① 종족 특성 영구 배율 <b>×' + m.raceMultiplier.toFixed(1) + '</b> — ' + m.races.map(function (r) { var i = E.raceInfo(r); return i ? i.name : r; }).join(' · ') + '</span>' +
-      '<span>② 대백과 누적 배율 <b>×' + E.encyclopediaMultiplier(state).toFixed(2) + '</b> — 이제 모든 특성에 영구히 걸린다</span>' +
-      '<span>③ 칭호 <b>' + esc(m.title) + '</b> — 책갈피와 탁자에 남는다</span>' +
-      '</div>' +
-      '<div class="modal-actions"><button class="btn gold" data-action="close-modal">금장을 새긴다</button></div></div>'
-    );
-  }
-
-  /* 잠금 힌트 */
-  function showLockedHint(id) {
-    var l = E.lockedSeriesList(state).filter(function (x) { return x.id === id; })[0];
-    if (!l) return;
-    var body;
-    if (l.auto) {
-      var au = l.autoUnlock;
-      body = '<div class="detail-lore" style="margin-top:12px">' + esc(l.hint) + '</div>' +
-        '<div class="detail-rows">' +
-        '<div class="detail-row"><span>해금 방식</span><b class="done">조건 달성 시 자동 해금</b></div>' +
-        '<div class="detail-row"><span>조건</span><b>' + (au.type === 'cards' ? '지정된 카드 ' + au.total + '장 동시 보유' : '마스터 ' + au.total + '개 달성') + '</b></div>' +
-        '<div class="detail-row"><span>현재 달성도</span><b>' + esc(au.label) + '</b></div>' +
-        '<div class="detail-row"><span>해금 비용</span><b>자동 (✦ 0)</b></div></div>' +
-        (au.type === 'cards' && au.missing && au.missing.length
-          ? '<p class="hint" style="margin-top:8px">아직 모으지 못한 카드 ' + au.missing.length + '장</p>' : '');
-    } else {
-      body = '<div class="detail-lore" style="margin-top:12px">' + esc(l.hint) + '</div>' +
-        '<div class="detail-rows"><div class="detail-row"><span>해금 조건</span><b>' + Math.round(l.needRate * 100) + '% 수집</b></div>' +
-        '<div class="detail-row"><span>현재</span><b>' + Math.round(l.conditionRate * 100) + '%</b></div>' +
-        '<div class="detail-row"><span>해금 비용</span><b>✦ ' + nf(l.cost) + '</b></div></div>';
-    }
-    openModal(
-      '<h3>봉인된 카드팩</h3>' +
-      '<p class="sub">상인의 보따리에서 아직 묶여 있는 팩</p>' + body
-    );
-  }
-
-  /* 오프라인 */
-  function showOffline() {
-    var p = state.pendingOffline;
-    if (!p || !p.points) return;
-    openModal(
-      '<h3>탁자에 쌓인 포인트</h3>' +
-      '<p class="sub">자리를 비운 ' + Math.floor(p.seconds / 3600) + '시간 ' + Math.floor((p.seconds % 3600) / 60) + '분</p>' +
-      '<div class="detail-rows"><div class="detail-row"><span>받을 포인트</span><b>◈ ' + nf(p.points) + '</b></div>' +
-      '<div class="detail-row"><span>최대 적립</span><b>' + p.maxHours + '시간' + (p.capped ? ' (한도 도달)' : '') + '</b></div></div>' +
-      '<div class="modal-actions"><button class="btn gold" data-action="claim-offline">모두 받기</button></div>'
-    );
-  }
-
-  /* ---------------- 튜토리얼 ---------------- */
-
-  function showTutorial(step) {
-    ui.tutorialStep = step;
-    var steps = [
-      { title: '톰', text: '어서 오게. 시작의 선술집이야. 긴 설명은 사양하지. 이 팩부터 열어 보게.', btn: '카드팩 받기', action: 'tut-pack' },
-      { title: '톰', text: '뽑힌 카드는 대백과에 저절로 꽂히지. 서랍을 열어 볼 텐가?', btn: '도감 펼쳐 보기', action: 'tut-codex' },
-      { title: '톰', text: '탁자 위에서는 내가 손님을 부르는 동안 포인트가 조용히 쌓이고 있어.', btn: '탁자로 돌아가기', action: 'tut-home' },
-      { title: '톰', text: '마지막으로 상인과 업그레이드를 한 번 둘러보게. 그다음은 자네 마음대로야.', btn: '상점 구경하기', action: 'tut-shop' },
-      { title: '톰', text: '됐네. 이제 자유롭게 다녀오게. 불은 언제나 켜 두겠네.', btn: '자유 플레이 시작', action: 'tut-end' }
-    ];
-    if (step >= steps.length) { endTutorial(); return; }
-    var s = steps[step];
-    tutorialRoot.innerHTML =
-      '<div class="tutorial-layer"><div class="tutorial-sheet">' +
-      '<div class="tutorial-step">TUTORIAL ' + (step + 1) + ' / 4</div>' +
-      '<div class="tutorial-top"><img src="cards/tom.webp" alt="톰">' +
-      '<div><h4>' + s.title + '</h4><p>' + esc(s.text) + '</p></div></div>' +
-      '<div class="tutorial-actions"><button class="btn ghost" data-action="tut-skip">건너뛰기</button>' +
-      '<button class="btn gold" data-action="' + s.action + '">' + s.btn + '</button></div>' +
-      '</div></div>';
-    if (step === 0) $('#screen-home').classList.add('pulse-target');
-    else $('#screen-home').classList.remove('pulse-target');
-  }
-
-  function endTutorial() {
-    tutorialRoot.innerHTML = '';
-    state.tutorialDone = true;
-    state.tutorialStep = -1;
-    ui.tutorialStep = -1;
-    document.querySelectorAll('.pulse-target').forEach(function (el) { el.classList.remove('pulse-target'); });
-    save();
-    toast('자유 플레이로 전환했다', 'gold');
-  }
-
-  function advanceTutorial(step) {
-    state.tutorialStep = step;
-    save();
-    showTutorial(step);
-  }
-
-  /* ---------------- 동작 ---------------- */
-
-  function doOpenPack(multi) {
-    var r = E.openPack(state, ui.series, { multi: multi });
-    if (!r.ok) {
-      if (r.reason === 'points') toast('포인트가 부족하다. ◈ ' + nf(r.need) + ' 필요');
-      else if (r.reason === 'no-cards') toast('이 팩은 아직 카드가 준비되지 않았다');
-      else toast('팩을 열 수 없다');
+    if (ui.toastUntil && t > ui.toastUntil) { ui.toast = ''; ui.toastUntil = 0; toastElHide(); }
+    // 결과 팝업
+    if (checkResultPopup()) {
+      if (ui.screen === 'expedition') ui.screen = 'hub';
+      render();
       return;
     }
-    save();
-    renderAll();
-    showReveal(r, multi ? '10팩 연속 개봉' : '카드팩 개봉');
-    pendingRewards(r);
-    announceAutoUnlock(r);
-  }
-
-  function pendingRewards(result) {
-    ui._rewards = { masters: result.masters || [], achievements: result.achievements || [] };
-  }
-
-  // 자동 해금 안내: 팩 개봉·암시장 구매·저장본 열기 어디서 열려도 같은 문구로 알린다.
-  function announceAutoUnlock(result) {
-    var list = (result && result.newlyUnlockedSeries) || [];
-    if (!list.length) return;
-    list.forEach(function (s, i) {
-      setTimeout(function () { toast('자동 해금 · ' + s.name + ' 카드팩이 열렸다', 'gold'); }, 150 * (i + 1));
-    });
-    if (typeof flare === 'function') flare();
-    save();
-    renderAll();
-  }
-
-  function consumeRewards() {
-    var rw = ui._rewards;
-    ui._rewards = null;
-    if (!rw) return;
-    rw.achievements.forEach(function (a) {
-      var parts = [];
-      if (a.reward.points) parts.push('◈ ' + nf(a.reward.points));
-      if (a.reward.mileage) parts.push('✦ ' + nf(a.reward.mileage));
-      toast('업적 달성 · ' + a.name + (parts.length ? ' (' + parts.join(' ') + ')' : ''), a.gold ? 'gold' : '');
-    });
-    if (rw.masters.length) {
-      setTimeout(function () { showMaster(rw.masters); }, 200);
+    if (ui.screen === 'expedition') {
+      if (!App.state.expedition) { ui.screen = 'hub'; render(); return; }
+      render();
+    } else if (ui.screen === 'hub' && App.state.expedition && !ui.modal && !ui.resultOpen) {
+      if (t - ui.lastHubRender > 1400) render();
     }
   }
 
-  document.addEventListener('click', function (ev) {
-    var el = ev.target.closest('[data-action]');
-    if (!el) return;
-    var act = el.getAttribute('data-action');
-    var id = el.getAttribute('data-id');
-    var idx = parseInt(el.getAttribute('data-index'), 10);
-
-    switch (act) {
-      case 'tab':
-        closeModal();
-        setTab(el.getAttribute('data-tab'));
-        break;
-      case 'backdrop':
-        if (ev.target === el) closeModal();
-        break;
-      case 'close-modal':
-        closeModal();
-        consumeRewards();
-        if (ui.tutorialStep === 0 && state.tutorialDone) advanceTutorial(1);
-        break;
-      case 'card-detail':
-        showCardDetail(id);
-        break;
-      case 'display-toggle': {
-        var r = E.toggleDisplay(state, id);
-        if (!r.ok) toast(r.reason === 'full' ? '탁자에는 3장까지만 놓을 수 있다' : '진열할 수 없다');
-        else toast(r.displayed ? '탁자에 진열했다' : '탁자에서 내렸다');
-        save(); renderAll(); showCardDetail(id);
-        break;
-      }
-      case 'star-upgrade': {
-        var s = E.upgradeStar(state, id);
-        if (!s.ok) {
-          toast(s.reason === 'mileage' ? '마일리지가 부족하다 (✦ ' + nf(s.need) + ')' : '강화할 수 없다');
-        } else {
-          toast('강화 완료 · ★' + s.star + ' (기여 ×' + rf(s.multiplier) + ')', 'gold');
-          save(); renderAll(); showCardDetail(id);
-        }
-        break;
-      }
-      case 'buy-upgrade': {
-        var u = E.buyUpgrade(state, id);
-        if (!u.ok) toast(u.reason === 'mileage' ? '마일리지가 부족하다' : (u.reason === 'points' ? '포인트가 부족하다' : '최대 레벨이다'));
-        else { toast('업그레이드 Lv.' + u.level + ' 달성', 'gold'); save(); renderAll(); }
-        break;
-      }
-      case 'open-pack':
-        doOpenPack(el.getAttribute('data-multi') === '1');
-        break;
-      case 'daily-pack': {
-        var d = E.openDailyPack(state, ui.series, Date.now());
-        if (!d.ok) { toast('오늘 무료 팩은 이미 받았다'); break; }
-        save(); renderAll(); showReveal(d, '선술집 주인의 선물');
-        pendingRewards(d);
-        announceAutoUnlock(d);
-        break;
-      }
-      case 'claim-offline': {
-        var c = E.claimOffline(state);
-        if (c.ok) { toast('◈ ' + nf(c.points) + ' 포인트를 받았다', 'gold'); save(); renderAll(); closeModal(); }
-        break;
-      }
-      case 'codex-series':
-        ui.codexSeries = id;
-        renderCodex();
-        break;
-      case 'pack-series':
-        ui.series = id;
-        renderPacks();
-        break;
-      case 'locked-hint':
-        showLockedHint(id);
-        break;
-      case 'market-refresh': {
-        var mr = E.refreshMarket(state, Date.now());
-        if (!mr.ok) toast(mr.reason === 'mileage' ? '마일리지가 부족하다' : '오늘 새로고침 횟수를 다 썼다');
-        else { toast(mr.free ? '무료 새로고침 완료' : '새로고침 완료 (✦ ' + nf(mr.price) + ')'); save(); renderShop(); }
-        break;
-      }
-      case 'market-buy': {
-        var b = E.buyMarketItem(state, idx);
-        if (!b.ok) { toast('마일리지가 부족하다'); break; }
-        toast('✦ ' + nf(b.price) + ' 로 ' + b.card.name + ' 을(를) 샀다', 'gold');
-        save(); renderAll(); pendingRewards(b); consumeRewards(); announceAutoUnlock(b);
-        break;
-      }
-      case 'unlock-series': {
-        var un = E.unlockSeries(state, id);
-        if (!un.ok) {
-          if (un.reason === 'condition') toast('아직 수집 조건을 채우지 못했다');
-          else if (un.reason === 'auto') toast('이 팩은 조건을 채우면 저절로 열린다');
-          else if (un.reason === 'no-cards') toast('이 팩의 카드가 아직 준비되지 않았다');
-          else if (un.reason === 'mileage') toast('마일리지가 부족하다 (✦ ' + nf(un.need) + ')');
-          else toast('해금할 수 없다');
-        } else { toast('카드팩을 해금했다!', 'gold'); save(); renderAll(); }
-        break;
-      }
-      case 'reveal-skip':
-        finishReveal();
-        break;
-      case 'reveal-filter':
-        setRevealMode(el.getAttribute('data-mode') === 'core' ? 'core' : 'all');
-        break;
-      case 'toggle-star-filter':
-        ui.starFilter = !ui.starFilter;
-        renderUpgrade();
-        break;
-      case 'claim-quest': {
-        var qr = E.claimDailyQuest(state, id, Date.now());
-        if (!qr.ok) {
-          toast(qr.reason === 'claimed' ? '이미 받은 의뢰다' : '아직 의뢰를 끝내지 못했다');
-        } else {
-          toast('의뢰 완료 · ' + qr.name + (qr.text ? ' (' + qr.text + ')' : ''), 'gold');
-        }
-        save(); renderAll();
-        break;
-      }
-      case 'reveal-done':
-        closeModal();
-        consumeRewards();
-        if (ui.tutorialStep === 0 && state.tutorialDone) advanceTutorial(1);
-        break;
-      case 'tut-pack': {
-        var tr = E.openTutorialPack(state);
-        tutorialRoot.innerHTML = '';
-        if (!tr.ok) { advanceTutorial(1); break; }
-        save(); renderAll();
-        showReveal(tr, '톰의 튜토리얼 팩');
-        pendingRewards(tr);
-        announceAutoUnlock(tr);
-        break;
-      }
-      case 'tut-codex':
-        tutorialRoot.innerHTML = '';
-        setTab('codex');
-        advanceTutorial(2);
-        break;
-      case 'tut-home':
-        tutorialRoot.innerHTML = '';
-        setTab('home');
-        advanceTutorial(3);
-        break;
-      case 'tut-shop':
-        tutorialRoot.innerHTML = '';
-        setTab('shop');
-        advanceTutorial(4);
-        break;
-      case 'tut-end':
-        endTutorial();
-        break;
-      case 'tut-skip':
-        endTutorial();
-        break;
-      default:
-        break;
-    }
-  });
-
-  /* ---------------- 타이머 / 생명주기 ---------------- */
-
-  function tickUi() {
-    if (document.hidden) return;
-    var r = E.tick(state, Date.now());
-    $('#pointsValue').textContent = nf(state.points);
-    $('#mileageValue').textContent = nf(state.mileage);
-    if (ui.tab === 'home') {
-      $('#homePoints').textContent = nf(state.points);
-      $('#homeRate').textContent = '+' + rf(E.pointsPerSecond(state)) + ' 포인트 / 초';
-    }
-    if (r.jackpot) {
-      var now = Date.now();
-      if (now - ui.lastJackpotToast > 2500) {
-        ui.lastJackpotToast = now;
-        toast('약탈자의 본능! ◈ +' + nf(r.jackpot.points), 'gold');
-        flare();
-      }
-    }
-    if (Object.keys(state.collection).length && state.pendingOffline) {
-      renderHome();
-    }
-  }
-
-  function startTimers() {
-    setInterval(tickUi, 1000);
-    setInterval(function () {
-      save();
-      if (ui.tab === 'packs') { renderPacks(); }
-    }, 5000);
-    document.addEventListener('visibilitychange', function () {
-      if (document.hidden) {
-        save();
-        state.lastSeen = Date.now();
-        save();
-      } else {
-        var p = E.settleOffline(state, Date.now());
-        save();
-        renderAll();
-        if (p && p.points > 0) showOffline();
-      }
-    });
-    window.addEventListener('pagehide', save);
-    window.addEventListener('beforeunload', save);
-  }
-
-  window.__tavernHandleBack = function () {
-    if (modalOpen()) {
-      closeModal();
-      consumeRewards();
-      return true;
-    }
-    if (ui.tutorialStep >= 0) {
-      endTutorial();
-      return true;
-    }
-    if (ui.tab !== 'home') {
-      setTab('home');
+  function checkResultPopup() {
+    var s = App.state, ui = App.ui;
+    if (!s.expedition && s.lastResult && ui.seenResult !== s.lastResult.recordId && ui.screen !== 'intro' && ui.screen !== 'title') {
+      ui.resultOpen = true;
       return true;
     }
     return false;
-  };
-
-  /* ---------------- 시작 ---------------- */
-
-  function boot() {
-    if (!state.unlockedSeries.length) state.unlockedSeries = [DATA.series[0].id];
-    ui.series = state.unlockedSeries[0];
-    ui.codexSeries = state.unlockedSeries[0];
-    var p = E.settleOffline(state, Date.now());
-    E.ensureMarket(state, Date.now());
-    renderAll();
-    startTimers();
-    if (ui.autoUnlockedOnLoad && ui.autoUnlockedOnLoad.length) {
-      ui.autoUnlockedOnLoad.forEach(function (s) {
-        toast('자동 해금 · ' + s.name + ' 카드팩이 열렸다', 'gold');
-      });
-      ui.autoUnlockedOnLoad = null;
-      save();
-    }
-    // 예전 저장본으로 새 업적을 채운 채 열면, 그 자리에서 알려 준다.
-    if (ui.achievementsOnLoad && ui.achievementsOnLoad.length) {
-      ui.achievementsOnLoad.forEach(function (a, i) {
-        var parts = [];
-        if (a.reward.points) parts.push('◈ ' + nf(a.reward.points));
-        if (a.reward.mileage) parts.push('✦ ' + nf(a.reward.mileage));
-        setTimeout(function () {
-          toast('업적 달성 · ' + a.name + (parts.length ? ' (' + parts.join(' ') + ')' : ''), a.gold ? 'gold' : '');
-        }, 120 * i);
-      });
-      ui.achievementsOnLoad = null;
-      save();
-    }
-    if (p && p.points > 0) {
-      showOffline();
-    } else if (!state.tutorialDone) {
-      showTutorial(0);
-    } else if (state.tutorialDone && state.tutorialStep >= 0 && state.tutorialStep < 4) {
-      showTutorial(state.tutorialStep);
-    }
-    save();
   }
 
-  boot();
+  /* =========================================================
+   * 렌더
+   * ========================================================= */
+  function render() {
+    var root = document.getElementById('app');
+    if (!root) return;
+    var ui = App.ui, s = App.state;
+    var html = '';
+    if (ui.screen === 'intro') html = renderIntro();
+    else if (ui.screen === 'title') html = renderTitle();
+    else if (ui.screen === 'expedition' && s.expedition) html = renderExpedition();
+    else html = renderHub();
+    root.innerHTML = html;
+    if (ui.resultOpen || ui.modal) root.innerHTML += renderModal();
+    // 탐험 로그 자동 스크롤
+    var logEl = document.getElementById('exp-log');
+    if (logEl) logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  function renderIntro() {
+    var lines = DATA.intro.map(function (l) { return '<p class="intro-line">' + esc(l) + '</p>'; }).join('');
+    return '<div class="intro-screen"><div class="intro-lines">' + lines + '</div>' +
+      '<div class="intro-actions"><button class="btn" data-act="intro-next">터치하여 계속 ▸</button></div></div>';
+  }
+  function renderTitle() {
+    var s = st();
+    var foot = s.expedition ? ('원정 진행 중 — ' + esc(s.expedition.quest.title)) : (s.members.length + '명의 파티원 · ' + fmt(s.gold) + 'G');
+    return '<div class="title-screen" data-act="title-start">' +
+      '<div class="title-emblem"><img src="' + art('tom') + '" alt=""></div>' +
+      '<div class="title-logo">리틀 포켓 판타지</div>' +
+      '<div class="title-sub">AFK 방치형 × 캐릭터 카드 × 라이트 TRPG</div>' +
+      '<div class="tap-start">' + esc(DATA.titleTap) + '</div>' +
+      '<div class="title-foot">v' + esc(DATA.app.version) + ' · ' + foot + '</div>' +
+      '</div>';
+  }
+
+  /* ---------- 허브 ---------- */
+  function renderHub() {
+    var s = st(), ui = App.ui;
+    ui.lastHubRender = now();
+    var tabs = [
+      { id: 'tavern', ico: '🍺', name: '선술집' },
+      { id: 'shop', ico: '🏪', name: '상점' },
+      { id: 'craft', ico: '🔨', name: '제작소' },
+      { id: 'party', ico: '🎒', name: '파티·배낭' }
+    ];
+    var h = '<div class="hub">';
+    h += '<div class="hub-header"><div class="h-title">🍺 리틀 포켓 판타지</div>' +
+      '<span class="pill">💰 ' + fmt(s.gold) + ' G</span></div>';
+    if (s.expedition) {
+      var exp = s.expedition;
+      var nextTxt = '';
+      if (exp.phase === 'move') nextTxt = '이동까지 ' + fmtMMSS(exp.nextAt - now());
+      else if (exp.phase === 'choice') nextTxt = '선택 대기 중!';
+      else if (exp.phase === 'battle') nextTxt = '전투 중';
+      h += '<div class="hub-banner"><span class="grow">⚔️ 원정 진행 중 — ' + esc(exp.quest.title) + ' (' + nextTxt + ')</span>' +
+        '<button class="btn small" data-act="back-to-exp">탐험 화면으로</button></div>';
+    }
+    h += '<div class="hub-body">';
+    if (ui.tab === 'tavern') h += renderTavern();
+    else if (ui.tab === 'shop') h += renderShop();
+    else if (ui.tab === 'craft') h += renderCraft();
+    else h += renderParty();
+    h += '</div>';
+    h += '<div class="tabs">' + tabs.map(function (t) {
+      return '<button class="' + (ui.tab === t.id ? 'on' : '') + '" data-act="tab" data-id="' + t.id + '"><span class="ico">' + t.ico + '</span>' + t.name + '</button>';
+    }).join('') + '</div></div>';
+    return h;
+  }
+
+  function questCard(q) {
+    var s = st();
+    var tierName = DATA.tierNames[q.tier] || ('T' + q.tier);
+    return '<div class="quest-card">' +
+      '<div class="q-title">' + esc(q.title) + ' <span class="tag">' + esc(q.type) + '</span> <span class="tag tier">' + tierName + '</span> <span class="tag risk">위험도 ' + '★'.repeat(q.risk) + '</span></div>' +
+      '<div class="q-desc">' + esc(q.desc) + '</div>' +
+      '<div class="q-meta"><span>📍 ' + esc(DATA.dungeonMap[q.dungeonId].name) + '</span><span>🎯 ' + esc(q.objective.label) + (q.objective.count > 1 ? ' ×' + q.objective.count : '') + '</span></div>' +
+      '<div class="q-meta">🔎 유리 직종: ' + esc(q.hint) + '</div>' +
+      '<div class="q-reward">🎁 ' + esc(q.rewardText) + '</div>' +
+      '<div class="q-actions"><button class="btn small green" data-act="accept-quest" data-id="' + q.id + '">승인하고 출발 ▶</button>' +
+      (s.party.length === 0 ? '<span class="muted">파티를 먼저 편성해야 합니다</span>' : '') + '</div></div>';
+  }
+
+  function renderTavern() {
+    var s = st(), e = eng(), ui = App.ui;
+    var h = '';
+    // 보드 갱신 카운트다운
+    var nextHour = (Math.floor(now() / 3600000) + 1) * 3600000;
+    h += '<div class="panel"><h2>📋 의뢰 게시판 <span class="muted">갱신까지 ' + fmtMMSS(nextHour - now()) + '</span></h2>';
+    var qs = e.boardQuests(s);
+    h += qs.map(questCard).join('') || '<p class="muted">게시판이 비어 있습니다.</p>';
+    // 승급 의뢰서
+    var offers = e.promotionOffers(s);
+    offers.forEach(function (o) {
+      var inParty = s.party.indexOf(o.memberId) >= 0;
+      h += '<div class="quest-card promo"><div class="q-title">🎖️ 승급 의뢰서 — ' + esc(o.member.name) + ' (' + GRADES[o.fromIdx].id + ' → ' + GRADES[o.toIdx].id + ')</div>' +
+        '<div class="q-desc">누적 완주 ' + o.need + '회 달성! 승급전 루트를 골라 승인하세요. 핵심 목표만 달성하고 귀환해도 승급이 인정됩니다.</div>' +
+        '<div class="q-actions">';
+      ['subdue', 'gather', 'investigate'].forEach(function (rid) {
+        var r = DATA.promoRoutes[rid];
+        h += '<button class="btn small blue" data-act="accept-promo" data-id="' + o.memberId + '" data-route="' + rid + '"' + (inParty ? '' : ' disabled') + '>' + r.icon + ' ' + esc(r.name.replace(/^[①②③]\s*/, '')) + '</button>';
+      });
+      h += '</div>' + (inParty ? '' : '<div class="muted">※ 승급 대상 파티원을 파티에 편성해야 승인할 수 있습니다.</div>') + '</div>';
+    });
+    h += '</div>';
+
+    // 모집서
+    h += '<div class="panel"><h2>📜 모집서 <span class="muted">목록 갱신까지 ' + fmtMMSS(nextHour - now()) + '</span>' +
+      '<button class="btn small gray" data-act="recruit-refresh" style="margin-left:auto">🔄 ' + DATA.recruitCostRefresh + 'G 새로고침</button></h2>';
+    if (!s.recruit.candidates.length) h += '<p class="muted">지금은 고용할 수 있는 파티원이 없습니다. 시간이 지나면 새 모집서가 올라옵니다.</p>';
+    s.recruit.candidates.forEach(function (c) {
+      var job = DATA.jobMap[c.jobId];
+      var afford = s.gold >= c.price;
+      h += '<div class="recruit-card">' +
+        '<img class="art-thumb" src="' + art(c.art) + '" alt="">' +
+        '<div class="grow"><div class="rc-name">' + esc(c.name) + ' ' + gradeTag(c.gradeIdx) + ' <span class="tag ' + job.role + '">' + esc(job.name) + '</span></div>' +
+        '<div class="rc-sub">' + esc(job.trait) + '</div>' +
+        '<div class="quirk-chips">' + c.quirks.map(function (q) { return quirkChip(q, true); }).join('') + '</div></div>' +
+        '<div class="right"><div style="font-weight:900">' + fmt(c.price) + 'G</div>' +
+        '<button class="btn small green" data-act="hire" data-id="' + c.id + '"' + (afford ? '' : ' disabled') + '>고용</button></div></div>';
+    });
+    h += '</div>';
+
+    // 파티 편성
+    h += '<div class="panel"><h2>🛡️ 파티 편성 <span class="muted">최대 4명 · 리더의 판단 성향이 기본 방침</span></h2>';
+    h += '<div class="party-slots">';
+    for (var i = 0; i < 4; i++) {
+      var pid = s.party[i];
+      var m = pid ? e.findMember(s, pid) : null;
+      if (m) {
+        var job = DATA.jobMap[m.jobId];
+        h += '<div class="slot-card filled"><img class="art-thumb round" src="' + art(job.art) + '" alt="">' +
+          '<b>' + esc(m.name) + '</b><span>' + esc(job.name) + ' ' + GRADES[m.gradeIdx].id + '</span>' +
+          (s.leaderId === m.id ? '<span class="tag tier">👑 리더</span>' : '<button class="btn small ghost" data-act="set-leader" data-id="' + m.id + '">리더 지정</button>') + '</div>';
+      } else {
+        h += '<div class="slot-card">빈 자리</div>';
+      }
+    }
+    h += '</div><hr class="sep">';
+    s.members.forEach(function (m) {
+      var job = DATA.jobMap[m.jobId];
+      var inP = s.party.indexOf(m.id) >= 0;
+      h += '<div class="roster-item">' +
+        '<img class="art-thumb round" src="' + art(job.art) + '" alt="">' +
+        '<div class="grow"><b>' + esc(m.name) + '</b> ' + gradeTag(m.gradeIdx) + ' ' + esc(job.name) +
+        '<div class="muted">완주 ' + m.completions + (DATA.promotionNeed[m.gradeIdx] ? '/' + DATA.promotionNeed[m.gradeIdx] : '') + '회 · ' + m.quirks.map(function (q) { return (DATA.quirkMap[q] || {}).name || q; }).join(', ') + '</div></div>' +
+        (inP ? '<button class="btn small' + '" data-act="toggle-party" data-id="' + m.id + '">빼기</button>' : '<button class="btn small green" data-act="toggle-party" data-id="' + m.id + '">넣기</button>') +
+        '</div>';
+    });
+    h += '</div>';
+
+    h += '<div class="panel"><h2>📖 지난 원정 기록 <span class="muted">' + s.records.length + '건</span>' +
+      '<button class="btn small blue" style="margin-left:auto" data-act="open-records">열기</button></h2>' +
+      '<p class="muted">완료된 원정의 모험 일지 · 탐사 연대기를 언제든 다시 읽을 수 있습니다.</p></div>';
+    return h;
+  }
+
+  function shopItemCard(it, canBuy) {
+    var s = st();
+    var afford = s.gold >= it.price;
+    return '<div class="shop-item"><div class="si-name">' + esc(it.name) + (it.gradeIdx > 0 ? ' <span class="tag grade ' + gradeCls(it.gradeIdx) + '">' + GRADES[it.gradeIdx].id + '</span>' : '') + '</div>' +
+      '<div class="si-stats">' + esc(itemLine(it)) + '</div>' +
+      '<div class="row"><span class="grow" style="font-weight:900">' + fmt(it.price) + ' G</span>' +
+      '<button class="btn small green" data-act="shop-buy" data-id="' + it.id + '"' + (afford ? '' : ' disabled') + '>구매</button></div></div>';
+  }
+
+  function renderShop() {
+    var s = st(), e = eng(), ui = App.ui;
+    var list = e.shopList(s);
+    var nextHour = (Math.floor(now() / 3600000) + 1) * 3600000;
+    var h = '<div class="subtabs">' +
+      '<button class="' + (ui.shopTab === 'always' ? 'on' : '') + '" data-act="subt" data-id="always">상시 판매</button>' +
+      '<button class="' + (ui.shopTab === 'rare' ? 'on' : '') + '" data-act="subt" data-id="rare">희귀 장비</button>' +
+      '<button class="' + (ui.shopTab === 'sell' ? 'on' : '') + '" data-act="subt" data-id="sell">판매</button></div>';
+    if (ui.shopTab === 'always') {
+      h += '<div class="panel" style="border-top-left-radius:0"><h2>🧪 기본 소모품 · 기초 장비</h2><p class="muted">기본 소모품과 기초 장비(F·E급)는 항상 판매합니다.</p><div class="shop-grid">' +
+        list.always.map(function (it) { return shopItemCard(it, true); }).join('') + '</div></div>';
+    } else if (ui.shopTab === 'rare') {
+      h += '<div class="panel" style="border-top-left-radius:0"><h2>✨ 희귀 장비 <span class="muted">갱신까지 ' + fmtMMSS(nextHour - now()) + '</span></h2>' +
+        '<p class="muted">희귀 장비만 시간마다 진열이 바뀝니다.</p><div class="shop-grid">' +
+        list.rare.map(function (it) { return shopItemCard(it, true); }).join('') + '</div></div>';
+    } else {
+      h += '<div class="panel" style="border-top-left-radius:0"><h2>💰 판매 <span class="muted">골드 회수 전용</span></h2>' +
+        '<p class="muted">판매는 골드 회수 전용입니다. (재료가 필요한 장비는 제작소에서 분해하세요.)</p>';
+      h += '<h3>🎒 공용 배낭의 물건</h3>';
+      if (!s.bag.length) h += '<p class="muted">팔 수 있는 물건이 없습니다.</p>';
+      s.bag.forEach(function (b) {
+        var it = DATA.itemMap[b.itemId];
+        h += '<div class="bag-row"><span class="grow"><b>' + esc(it.name) + '</b> ×' + b.count + ' <span class="muted">' + esc(DATA.itemMap[b.itemId].desc || '') + '</span></span>' +
+          '<button class="btn small" data-act="sell-bag" data-id="' + b.itemId + '">' + fmt(it.sell) + 'G에 팔기</button></div>';
+      });
+      h += '<h3>⚔️ 보관 중인 장비 <span class="muted">(장착 중인 장비는 제외)</span></h3>';
+      var sellGearList = s.gear.filter(function (g) { return !e.isEquipped(s, g.uid); });
+      if (!sellGearList.length) h += '<p class="muted">팔 수 있는 장비가 없습니다.</p>';
+      sellGearList.forEach(function (g) {
+        var it = DATA.itemMap[g.itemId];
+        var price = it.sell + (g.quality === 'superior' ? Math.round(it.sell * 0.3) : 0);
+        h += '<div class="bag-row"><span class="grow"><b>' + esc(it.name) + '</b>' + (g.quality === 'superior' ? ' <span class="tag tier">상급</span>' : '') + ' <span class="muted">' + esc(itemLine(it)) + (g.bonus ? ' · ' + esc(g.bonus.label) : '') + '</span></span>' +
+          '<button class="btn small" data-act="sell-gear" data-id="' + g.uid + '">' + fmt(price) + 'G에 팔기</button></div>';
+      });
+      h += '</div>';
+    }
+    return h;
+  }
+
+  function renderCraft() {
+    var s = st(), e = eng();
+    var h = '<div class="panel"><h2>🔨 제작소</h2>' +
+      '<div class="craft-discount">제작은 <b>100% 성공</b>. <b>대장장이</b>(장비) · <b>연금술사</b>(소모품)를 보유하면 등급에 따라 비용 할인과 대성공 확률이 오릅니다. 대성공[상급] 시 종류에 맞는 랜덤 부가 옵션 1종이 붙습니다.</div>';
+    // 전문가 정보
+    ['blacksmith', 'alchemist'].forEach(function (jid) {
+      var best = null;
+      s.members.forEach(function (m) { if (m.jobId === jid && (!best || m.gradeIdx > best.gradeIdx)) best = m; });
+      if (best) {
+        h += '<div class="muted">✔ ' + DATA.jobMap[jid].name + ' 보유: <b>' + esc(best.name) + ' ' + GRADES[best.gradeIdx].id + '급</b> — 비용 ' + DATA.craftDiscount[best.gradeIdx] + '% 할인 · 대성공 ' + DATA.greatSuccessChance[best.gradeIdx] + '%</div>';
+      } else {
+        h += '<div class="muted">✖ ' + DATA.jobMap[jid].name + ' 미보유 — 할인 없음 · 대성공 3%</div>';
+      }
+    });
+    h += '</div>';
+    h += '<div class="panel"><h2>📜 제작서</h2>';
+    DATA.recipes.forEach(function (r) {
+      var cost = e.craftCost(s, r);
+      var out = DATA.itemMap[r.out];
+      var matsHtml = '';
+      var lack = false;
+      for (var mid in r.mats) {
+        var have = e.bagCount(s, mid);
+        var need = r.mats[mid];
+        if (have < need) lack = true;
+        matsHtml += '<span class="mat-chip' + (have < need ? ' lack' : '') + '">' + esc(DATA.itemMap[mid].name) + ' ' + have + '/' + need + '</span>';
+      }
+      var canGold = s.gold >= cost.gold;
+      var ok = !lack && canGold;
+      h += '<div class="recipe-item"><div class="row"><b class="grow">' + esc(r.name) + (['weapon', 'armor', 'accessory'].indexOf(out.kind) >= 0 ? ' <span class="tag grade ' + gradeCls(out.gradeIdx) + '">' + GRADES[out.gradeIdx].id + '</span>' : '') + '</b>' +
+        '<span class="muted">' + (r.kind === 'smith' ? '대장장이' : '연금술사') + '</span></div>' +
+        '<div class="muted">' + esc(itemLine(out)) + '</div>' +
+        '<div class="mat-row">' + matsHtml + '</div>' +
+        '<div class="row"><span class="grow" style="font-size:11px">💰 ' + fmt(cost.gold) + 'G' + (cost.discount ? ' <span class="muted">(원가 ' + r.gold + 'G · ' + cost.discount + '% 할인)</span>' : '') + ' · ✨대성공 ' + cost.greatChance + '%</span>' +
+        '<button class="btn small green" data-act="craft" data-id="' + r.id + '"' + (ok ? '' : ' disabled') + '>제작</button></div></div>';
+    });
+    h += '</div>';
+
+    // 분해
+    h += '<div class="panel"><h2>🧩 분해 <span class="muted">제작 재료 소량 회수 전용</span></h2><p class="muted">분해는 골드를 돌려주지 않습니다. 재료만 소량 회수합니다.</p>';
+    var disGearList = s.gear.filter(function (g) { return !e.isEquipped(s, g.uid); });
+    if (!disGearList.length) h += '<p class="muted">분해할 장비가 없습니다. (장착 중인 장비 제외)</p>';
+    disGearList.forEach(function (g) {
+      var it = DATA.itemMap[g.itemId];
+      h += '<div class="bag-row"><span class="grow"><b>' + esc(it.name) + '</b>' + (g.quality === 'superior' ? ' <span class="tag tier">상급</span>' : '') + ' <span class="muted">' + esc(itemLine(it)) + '</span></span>' +
+        '<button class="btn small gray" data-act="disassemble" data-id="' + g.uid + '">분해</button></div>';
+    });
+    h += '</div>';
+
+    // 배낭 확장
+    h += '<div class="panel"><h2>🎒 공용 배낭 확장</h2><p class="muted">현재 ' + s.backpackCap + '칸 (' + e.bagSlotsUsed(s) + '/' + s.backpackCap + ' 사용 · 장착 장비 제외)</p>' +
+      (s.backpackUpgraded ? '<p class="muted">이미 30칸으로 확장했습니다.</p>' : '<button class="btn small blue" data-act="upgrade-backpack"' + (s.gold >= 500 ? '' : ' disabled') + '>500G로 30칸 확장</button>') + '</div>';
+    return h;
+  }
+
+  function gearOptions(state, member, curUid) {
+    var s = state;
+    var out = '<option value="none">— 비어 있음 —</option>';
+    s.gear.forEach(function (g) {
+      var it = DATA.itemMap[g.itemId];
+      var slot = it.kind;
+      var e = null;
+      // 현재 이 파티원의 해당 슬롯에 맞는 것만
+      var wantSlots = [];
+      if (slot === 'weapon') wantSlots = ['weapon'];
+      out += '';
+      return;
+    });
+    return out;
+  }
+
+  function renderParty() {
+    var s = st(), e = eng();
+    var h = '';
+    // 파티원 카드
+    s.members.forEach(function (m) {
+      var job = DATA.jobMap[m.jobId];
+      var eff = e.effectiveStats(s, m);
+      var inParty = s.party.indexOf(m.id) >= 0;
+      var slots = e.memberSlots(m);
+      h += '<div class="member-card" data-member="' + m.id + '">' +
+        '<div class="m-head"><img class="art-thumb big" src="' + art(job.art) + '" alt="">' +
+        '<div class="grow"><div class="m-name">' + esc(m.name) + ' ' + gradeTag(m.gradeIdx) + ' <span class="tag ' + job.role + '">' + esc(job.name) + '</span>' +
+        (s.leaderId === m.id ? ' <span class="tag tier">👑 리더</span>' : '') + (inParty ? '' : ' <span class="tag">대기</span>') + '</div>' +
+        '<div class="m-sub">' + esc(job.trait) + '</div>' +
+        '<div class="m-sub">성향 ' + esc(job.tendency) + ' · 완주 ' + m.completions + (DATA.promotionNeed[m.gradeIdx] ? '/' + DATA.promotionNeed[m.gradeIdx] : '') + '회</div>' +
+        '<div class="quirk-chips">' + m.quirks.map(function (q) { return quirkChip(q, true); }).join('') + '</div></div></div>' +
+        '<div class="stat-grid">' + DATA.statKeys.map(function (k) {
+          var base = m.base[k], val = eff.stats[k];
+          var diff = val - base;
+          return '<div class="stat-box">' + DATA.statIcons[k] + ' ' + DATA.statLabels[k] + '<b>' + val + (diff ? '<small style="font-size:9px;color:' + (diff > 0 ? '#2d7a3a' : '#a54a40') + '"> ' + (diff > 0 ? '+' : '') + diff + '</small>' : '') + '</b></div>';
+        }).join('') + '</div>';
+
+      // 장비 3슬롯
+      h += '<div class="equip-row">';
+      ['weapon', 'armor', 'accessory'].forEach(function (slot) {
+        var label = { weapon: '무기', armor: '방어구', accessory: '장신구' }[slot];
+        var uid = m.equip[slot];
+        var g = e.findGear(s, uid);
+        var it = g ? DATA.itemMap[g.itemId] : null;
+        var cur = g ? g.uid : 'none';
+        var opts = '<option value="none"' + (cur === 'none' ? ' selected' : '') + '>— 비어 있음 —</option>';
+        s.gear.forEach(function (gg) {
+          var itt = DATA.itemMap[gg.itemId];
+          if (itt.kind !== slot) return;
+          var eqUid = null;
+          s.members.forEach(function (mm) { ['weapon', 'armor', 'accessory'].forEach(function (sl) { if (mm.equip[sl] === gg.uid) eqUid = mm.id; }); });
+          if (eqUid && eqUid !== m.id) return; // 다른 파티원이 장착 중
+          opts += '<option value="' + gg.uid + '"' + (gg.uid === cur ? ' selected' : '') + '>' + esc(itt.name) + (gg.quality === 'superior' ? ' [상급]' : '') + ' (' + GRADES[itt.gradeIdx].id + ')</option>';
+        });
+        h += '<div class="equip-slot"><div class="es-label">' + label + '</div>' +
+          (it ? '<div class="es-name">' + esc(it.name) + (g.quality === 'superior' ? ' <span class="tag tier">상급</span>' : '') + '</div><div class="es-stats">' + esc(itemLine(it)) + (g.bonus ? ' · ' + esc(g.bonus.label) : '') + '</div>' : '<div class="es-name muted">비어 있음</div>') +
+          '<select class="mini" data-act="equip-select" data-member="' + m.id + '" data-slot="' + slot + '">' + opts + '</select></div>';
+      });
+      h += '</div>';
+
+      // 개인 소모품 슬롯
+      var bagConsumables = s.bag.filter(function (b) { return DATA.itemMap[b.itemId].kind === 'consumable'; });
+      h += '<div class="muted" style="margin-top:6px">🎒 개인 소모품 슬롯 ' + slots + '칸 <span style="font-weight:500">(자기 칸의 소모품은 의심병 없이 바로 사용)</span></div><div class="pc-slots">';
+      for (var si = 0; si < slots; si++) {
+        var cid = m.consumables[si];
+        if (cid) {
+          h += '<div class="pc-slot filled">' + esc(DATA.itemMap[cid].name) + ' <button class="btn small ghost" data-act="unassign-cons" data-member="' + m.id + '" data-slot="' + si + '">✕</button></div>';
+        } else {
+          var copts = '<option value="">— 빈 칸 —</option>' + bagConsumables.map(function (b) {
+            return '<option value="' + b.itemId + '">' + esc(DATA.itemMap[b.itemId].name) + ' ×' + b.count + '</option>';
+          }).join('');
+          h += '<div class="pc-slot"><select class="mini" data-act="assign-cons" data-member="' + m.id + '" data-slot="' + si + '">' + copts + '</select></div>';
+        }
+      }
+      h += '</div></div>';
+    });
+
+    // 공용 배낭
+    var freeGearList = s.gear.filter(function (g) { return !e.isEquipped(s, g.uid); });
+    var usedSlots = e.bagSlotsUsed(s);
+    h += '<div class="panel"><h2>🎒 공용 배낭 <span class="muted">' + usedSlots + '/' + s.backpackCap + '칸</span></h2>' +
+      '<div class="cap-bar"><i style="width:' + Math.min(100, Math.round(usedSlots / s.backpackCap * 100)) + '%"></i></div>';
+    if (!freeGearList.length && !s.bag.length) h += '<p class="muted">배낭이 비어 있습니다.</p>';
+    freeGearList.forEach(function (g) {
+      var it = DATA.itemMap[g.itemId];
+      h += '<div class="bag-row"><span class="grow"><b>' + esc(it.name) + '</b>' + (g.quality === 'superior' ? ' <span class="tag tier">상급</span>' : '') + ' <span class="muted">' + esc(itemLine(it)) + (g.bonus ? ' · ' + esc(g.bonus.label) : '') + '</span></span>' +
+        '<span class="tag">' + ({ weapon: '무기', armor: '방어구', accessory: '장신구' }[it.kind] || '') + '</span></div>';
+    });
+    s.bag.forEach(function (b) {
+      var it = DATA.itemMap[b.itemId];
+      h += '<div class="bag-row"><span class="grow"><b>' + esc(it.name) + '</b> ×' + b.count + ' <span class="muted">' + esc(it.desc || itemLine(it)) + '</span></span>' +
+        '<span class="tag">' + (it.kind === 'consumable' ? '소모품' : '재료') + '</span></div>';
+    });
+    h += '</div>';
+
+    // 도감
+    h += '<div class="panel"><h2>📚 도감</h2>' +
+      '<details class="codex"><summary>직종 45종</summary>' + DATA.jobs.map(function (j) {
+        return '<div class="codex-row"><b>' + esc(j.name) + '</b> <span class="tag ' + j.role + '">' + ({ combat: '전투', noncombat: '비전투', wanderer: '무직', advanced: '방랑자 전직' }[j.role]) + '</span> — ' + esc(j.trait) + '</div>';
+      }).join('') + '</details>' +
+      '<details class="codex"><summary>기질 81종</summary>';
+    Object.keys(DATA.quirkCats).forEach(function (cat) {
+      h += '<div style="font-weight:900;margin:6px 0 2px">' + DATA.quirkCats[cat] + '</div>';
+      DATA.quirks.filter(function (q) { return q.cat === cat; }).forEach(function (q) {
+        h += '<div class="codex-row"><b>' + esc(q.name) + '</b> <span class="muted">(' + esc(q.type) + ')</span><br>' + esc(q.desc) + '</div>';
+      });
+    });
+    h += '</details></div>';
+
+    h += '<div class="panel"><h2>⚙️ 저장</h2><p class="muted">진행 상황은 기기 안에만 자동 저장됩니다. (인터넷 권한 없음)</p>' +
+      '<button class="btn small red" data-act="reset-save">' + (App.ui.confirmReset ? '정말 처음부터 다시 시작하기' : '저장 초기화 (처음부터)') + '</button></div>';
+    return h;
+  }
+
+  /* ---------- 모달 (기록 · 결과) ---------- */
+  function renderModal() {
+    var s = st(), ui = App.ui;
+    if (ui.resultOpen && s.lastResult) return renderResultModal(s.lastResult);
+    if (ui.modal === 'records') {
+      var h = '<div class="modal-back" data-act="modal-back"><div class="modal" data-stop="1">' +
+        '<h2>📖 지난 원정 기록</h2>';
+      if (!s.records.length) h += '<p class="muted">아직 기록이 없습니다.</p>';
+      s.records.forEach(function (r) {
+        h += '<div class="record-item"><div class="row"><b class="grow">' + esc(r.questTitle) + '</b><span>' + esc(r.resultLabel) + '</span></div>' +
+          '<div class="muted">' + fmtDate(r.endedAt) + ' · ' + esc(r.dungeon) + ' · ' + r.durationMin + '분 · 골드 +' + fmt(r.gold) + 'G · 파티: ' + esc(r.members.join(', ')) + '</div>' +
+          '<div style="margin-top:5px"><button class="btn small blue" data-act="open-record" data-id="' + r.id + '">모험 일지 읽기</button></div></div>';
+      });
+      h += '<div class="center"><button class="btn" data-act="close-modal">닫기</button></div></div></div>';
+      return h;
+    }
+    if (ui.modal === 'record') {
+      var rec = null;
+      s.records.forEach(function (r) { if (r.id === ui.recordId) rec = r; });
+      if (!rec) return '';
+      var logs = rec.log || [];
+      if (ui.recordFilter === 'highlight') logs = logs.filter(function (l) { return l.highlight; });
+      var lines = logs.map(function (l) {
+        return '<div class="lg' + (l.highlight ? ' hl' : '') + '"><span class="tm">' + fmtClock(l.t - rec.startedAt) + '</span>' + esc(l.text) + (l.auto ? ' <span class="muted">[방치]</span>' : '') + '</div>';
+      }).join('');
+      return '<div class="modal-back" data-act="modal-back"><div class="modal" data-stop="1">' +
+        '<h2>📖 ' + esc(rec.questTitle) + '</h2>' +
+        '<div class="muted">' + esc(rec.resultLabel) + ' · ' + fmtDate(rec.endedAt) + ' · ' + rec.durationMin + '분 · 골드 +' + fmt(rec.gold) + 'G</div>' +
+        (rec.items && rec.items.length ? '<div class="muted">전리품: ' + esc(rec.items.map(function (x) { return x.name + '×' + x.count; }).join(', ')) + '</div>' : '') +
+        '<div class="row wrap" style="margin:8px 0">' +
+        '<button class="btn small ' + (ui.recordFilter === 'novel' ? '' : 'gray') + '" data-act="record-filter" data-id="novel">소설 모드 (전체)</button>' +
+        '<button class="btn small ' + (ui.recordFilter === 'highlight' ? '' : 'gray') + '" data-act="record-filter" data-id="highlight">하이라이트</button></div>' +
+        '<div class="record-log">' + (lines || '<p class="muted">기록이 없습니다.</p>') + '</div>' +
+        '<div class="row" style="margin-top:10px"><button class="btn small gray" data-act="open-records">◀ 목록</button><button class="btn grow" data-act="close-modal">닫기</button></div></div></div>';
+    }
+    return '';
+  }
+
+  function renderResultModal(r) {
+    var h = '<div class="modal-back"><div class="modal result-box">' +
+      '<div class="rb-title">' + esc(r.resultLabel) + '</div>' +
+      '<div>' + (r.objectiveDone ? '✅ 핵심 목표 달성' : '⬜ 핵심 목표 미달성') + (r.completed ? ' · 완주 인정' : '') + '</div>' +
+      '<div class="rb-gold">💰 골드 +' + fmt(r.gold) + 'G</div>' +
+      '<div style="font-size:12px;margin:6px 0">' + (r.items.length ? '🎁 ' + esc(r.items.map(function (x) { return x.name + ' ×' + x.count; }).join(', ')) : '전리품 없음') + '</div>' +
+      (r.lostBag && r.lostBag.length ? '<div class="muted">💀 전멸로 잃은 배낭 물품: ' + esc(r.lostBag.join(', ')) + ' (장착 장비 3슬롯은 전부 유지)</div>' : '') +
+      (r.overflow && r.overflow.length ? '<div class="muted">배낭이 가득 차 버린 물품: ' + esc(r.overflow.join(', ')) + '</div>' : '') +
+      (r.promotion ? '<div style="font-weight:900;color:#7a4d0c;margin-top:6px">🎖️ ' + esc(r.promotion.name) + ' 승급 완료 → ' + esc(r.promotion.to) + '급!</div>' : '') +
+      (r.wanderer ? '<div style="font-weight:900;color:#3f7fb5;margin-top:6px">✨ ' + esc(r.wanderer.name) + ' 전직: ' + esc(r.wanderer.from) + ' → ' + esc(r.wanderer.to) + ' (' + esc(r.wanderer.grade) + '급)' + (r.wanderer.library ? ' · ' + esc({ tactician: '전술가의 병법서고', alchemist: '연금술사의 밀실', runemage: '고대 각인 · 룬 서재' }[r.wanderer.library] || '') : '') + '</div>' : '') +
+      (r.promotionOffers && r.promotionOffers.length ? '<div class="muted" style="margin-top:6px">🎖️ 승급 의뢰서가 게시판에 열렸습니다: ' + esc(r.promotionOffers.map(function (o) { return o.name + '(' + o.from + '→' + o.to + ')'; }).join(', ')) + '</div>' : '') +
+      '<div style="margin-top:12px"><button class="btn green" data-act="close-result">선술집으로 돌아가기</button></div>' +
+      '<div class="muted" style="margin-top:6px">자세한 모험 일지는 「지난 원정 기록」에서 다시 읽을 수 있습니다.</div>' +
+      '</div></div>';
+    return h;
+  }
+
+  /* ---------- 탐험 화면 ---------- */
+  function renderExpedition() {
+    var s = st(), e = eng(), ui = App.ui, exp = s.expedition, t = now();
+    if (!exp) return '';
+    var dungeon = DATA.dungeonMap[exp.dungeonId];
+    var h = '<div class="exp">';
+    // ① 상단
+    h += '<div class="exp-top"><div class="grow"><div class="et-title">' + esc(exp.quest.title) + '</div>' +
+      '<div class="et-goal">🎯 ' + esc(exp.objective.label) + ' ' + Math.min(exp.objective.count, exp.objective.progress) + '/' + exp.objective.count + (exp.objective.done ? ' <b style="color:#8fe08f">✔ 달성!</b>' : '') + ' · 📍 ' + esc(dungeon.name) + '</div></div>' +
+      '<div class="right"><div class="et-gold">💰 ' + fmt(exp.loot.gold) + 'G</div>' +
+      '<button class="btn small ' + (exp.objective.done ? 'green' : 'gray') + '" data-act="return-home">' + (exp.objective.done ? '🏳️ 귀환 (100%)' : '🏳️ 중도 귀환 (65%)') + '</button></div></div>';
+
+    // 로그
+    var entries = exp.log.slice();
+    if (ui.logFilter === 'live') entries = entries.slice(-7);
+    else if (ui.logFilter === 'highlight') entries = entries.filter(function (l) { return l.highlight; });
+    h += '<div class="exp-log-wrap"><div class="exp-log-tabs">' +
+      '<button class="' + (ui.logFilter === 'live' ? 'on' : '') + '" data-act="exp-log" data-id="live">실시간 로그</button>' +
+      '<button class="' + (ui.logFilter === 'novel' ? 'on' : '') + '" data-act="exp-log" data-id="novel">탐사 연대기</button>' +
+      '<button class="' + (ui.logFilter === 'highlight' ? 'on' : '') + '" data-act="exp-log" data-id="highlight">하이라이트</button></div>' +
+      '<div class="exp-log" id="exp-log">' + entries.map(function (l) {
+        return '<div class="lg k-' + l.kind + '"><span class="tm">' + fmtClock(l.t - exp.startedAt) + '</span>' + esc(l.text) + (l.auto ? '<span class="auto">[방치]</span>' : '') + '</div>';
+      }).join('') + '</div></div>';
+
+    // ② 중앙 무대
+    h += '<div class="exp-stage">';
+    if (exp.phase === 'battle' && exp.battle) {
+      h += '<div class="stage-battle">' + exp.battle.enemies.map(function (en) {
+        var redPct = Math.round((1 - en.hp / en.maxHp) * 100);
+        var dead = !en.alive;
+        var fled = en.fled || en.vanish;
+        var tag = en.kind === 'boss' ? '<span class="ec-tag boss">BOSS</span>' : en.kind === 'strong' || en.kind === 'elite' ? '<span class="ec-tag">강적</span>' : '';
+        if (en.wraith) tag += '<span class="ec-tag wraith" style="left:auto;right:3px">👻 물리면역</span>';
+        return '<div class="enemy-card' + (dead ? ' dead' : '') + (fled ? ' fled' : '') + (en.justHit ? ' hit' : '') + '">' +
+          '<div class="ec-art"><img src="' + art(en.art) + '" alt=""><div class="ec-red" style="height:' + (dead ? 100 : redPct) + '%"></div>' + tag + '</div>' +
+          '<div class="ec-name">' + esc(en.label || en.name) + (en.summoned ? ' 🦴' : '') + '</div>' +
+          '<div class="ec-hp"><i style="width:' + Math.round(en.hp / en.maxHp * 100) + '%"></i></div></div>';
+      }).join('') + '</div>';
+    } else {
+      // 이동 컷신
+      var node = exp.nodes[exp.idx];
+      var progress = 0, remain = 0, caption = '';
+      if (exp.phase === 'move' && node) {
+        var dur = node.dur || 1;
+        remain = Math.max(0, exp.nextAt - t);
+        progress = Math.max(0, Math.min(100, Math.round((1 - remain / dur) * 100)));
+        caption = node.text;
+      } else if (exp.phase === 'choice' && exp.pending) {
+        caption = '【' + exp.pending.title + '】 ' + (exp.pending.desc || '');
+      }
+      h += '<div class="stage-travel"><div class="stage-caption">' + esc(caption) + '</div>' +
+        '<div class="stage-silhouette left">🚶</div><div class="stage-silhouette right">🎒</div>' +
+        '<div class="stage-ground"></div>' +
+        '<div class="stage-progress-label">' + (exp.phase === 'move' ? '이동 중… ' + Math.ceil(remain / 1000) + '초' : '잠시 멈춤') + '</div>' +
+        '<div class="stage-progress"><i style="width:' + progress + '%"></i></div></div>';
+    }
+    h += '</div>';
+
+    // ③ 파티원 카드
+    var selectable = exp.phase === 'choice' && exp.pending && exp.pending.kind !== 'mimic';
+    h += '<div class="exp-party">';
+    exp.members.forEach(function (m) {
+      var ratio = Math.max(0, Math.min(1, m.hp / m.maxHp));
+      var dropPx = m.down ? 64 : Math.round((1 - ratio) * 30);
+      var hpCls = ratio > 0.55 ? '' : ratio > 0.28 ? 'mid' : 'low';
+      var prev = ui.hpPrev[m.id];
+      var hitCls = (prev !== undefined && m.hp < prev && !m.down) ? ' hit' : '';
+      ui.hpPrev[m.id] = m.hp;
+      var isSel = ui.assign === m.id;
+      var bubble = (m.bubble && m.bubble.until > t) ? '<div class="p-bubble">' + esc(m.bubble.text) + '</div>' : '';
+      h += '<div class="p-card' + (m.down ? ' down' : '') + (selectable && !m.down ? ' selectable' : '') + (isSel ? ' selected' : '') + hitCls + '" style="transform:translateY(' + dropPx + 'px)" data-act="' + (selectable && !m.down ? 'select-member' : '') + '" data-id="' + m.id + '">' +
+        bubble +
+        (s.leaderId === m.id ? '<div class="pc-leader">👑</div>' : '') +
+        '<div class="pc-inner"><div class="pc-art"><img src="' + art(m.art) + '" alt=""></div>' +
+        '<div class="pc-name">' + esc(m.name) + '</div>' +
+        '<div class="pc-hp"><i class="' + hpCls + '" style="width:' + Math.round(ratio * 100) + '%"></i></div></div></div>';
+    });
+    h += '</div>';
+
+    // ④ 맨 아래 — 선택지 · 주사위
+    h += '<div class="exp-bottom">';
+    if (exp.phase === 'choice' && exp.pending) {
+      var pend = exp.pending;
+      h += '<div class="eb-prompt">' + esc(pend.title) + '<div class="eb-desc">' + esc(pend.desc || '') + '</div></div>';
+      if (pend.kind !== 'mimic') {
+        var sel = null;
+        exp.members.forEach(function (m) { if (m.id === ui.assign) sel = m; });
+        h += '<div class="eb-assignee">담당: <b>' + (sel ? esc(sel.name) + ' (' + esc(sel.jobName) + ')' : '미지정 — 자동으로 최적 담당') + '</b><span class="muted">파티 카드를 탭해 지정</span></div>';
+      }
+      pend.options.forEach(function (o) {
+        var sub = '';
+        if (o.stat !== 'none') {
+          sub = 'DC ' + o.dc + ' · ' + (o.available ? esc(o.accessText || '전용 장신구로 확정 성공') : 'd20 + 스탯·직종·기질 보정');
+        }
+        h += '<button class="opt-btn' + (o.available ? ' access' : '') + '" data-act="choose-opt" data-id="' + o.id + '">' + esc(o.label) + (sub ? '<span class="opt-sub">' + sub + '</span>' : '') + '</button>';
+      });
+      h += renderRoll(exp.lastRoll);
+    } else if (exp.phase === 'battle' && exp.battle) {
+      var escP = e.escapeChance(s, exp);
+      var smokeCount = e.bagCount(s, 'c_smokebomb');
+      exp.members.forEach(function (m) {
+        var pm = e.findMember(s, m.id);
+        if (pm) pm.consumables.forEach(function (c) { if (c === 'c_smokebomb') smokeCount++; });
+      });
+      h += '<div class="exp-hint">⚔️ 전투 자동 진행 중… ' + (exp.battle.round > 0 ? exp.battle.round + '턴' : '개시') + (exp.battle.groupType ? ' · ' + ({ goblin: '고블린 무리', wolf: '늑대 무리', raider: '약탈자 무리' }[exp.battle.groupType]) : '') + '</div>';
+      h += '<div class="exp-battle-actions">' +
+        '<button class="btn blue" data-act="escape">🏃 도주 시도 <small>(' + escP + '%)</small></button>' +
+        '<button class="btn red" data-act="smoke"' + (smokeCount > 0 ? '' : ' disabled') + '>💨 연막탄 <small>(80% · ' + smokeCount + '개)</small></button></div>';
+      h += renderRoll(exp.lastRoll);
+    } else {
+      var node2 = exp.nodes[exp.idx];
+      var remain2 = node2 && node2.dur ? Math.max(0, exp.nextAt - t) : 0;
+      h += '<div class="exp-hint">🚶 ' + esc(dungeon.name) + '을(를) 탐험 중… ' + (exp.phase === 'move' ? '다음 구역까지 ' + Math.ceil(remain2 / 1000) + '초' : '') + '</div>';
+      h += '<div class="exp-hint">앱을 꺼 두어도 파티는 계속 모험합니다. 돌아오면 모험 일지에 방치 중 내역이 기록됩니다.</div>';
+    }
+    h += '</div></div>';
+    return h;
+  }
+
+  function renderRoll(roll) {
+    if (!roll) return '';
+    if (roll.auto) return '<div class="roll-box great">🎲 ' + esc(optTextForRoll(roll)) + ' — <b>자동 성공</b></div>';
+    if (roll.refused) return '<div class="roll-box refused">🤨 <b>의심병 발동 — 거부!</b> ' + esc(optTextForRoll(roll)) + '</div>';
+    var label = roll.result === 'great' ? '대성공!' : roll.result === 'success' ? '성공' : '실패';
+    var cls = roll.result === 'great' ? 'great' : roll.result === 'fail' ? 'fail' : '';
+    var parts = (roll.parts || []).filter(function (p) { return p.label !== '합계'; }).map(function (p) {
+      return esc(p.label) + ' ' + (p.value >= 0 ? '+' : '') + p.value;
+    }).join(' · ');
+    return '<div class="roll-box ' + cls + '"><span class="rb-d20">' + roll.d20 + '</span><b>' + label + '</b> · d20 ' + roll.d20 + ' ' + (roll.mod >= 0 ? '+' : '') + roll.mod + ' = ' + roll.total + ' vs DC ' + roll.dc +
+      '<div class="rb-parts">' + parts + '</div></div>';
+  }
+  function optTextForRoll(roll) { return roll.parts && roll.parts[0] ? roll.parts[0].label : '판정'; }
+
+  /* =========================================================
+   * 액션
+   * ========================================================= */
+  function handleClick(act, id, el) {
+    var s = st(), e = eng(), ui = App.ui, t = now();
+    var res;
+    switch (act) {
+      case 'intro-next':
+        s.flags.introSeen = true; ui.screen = 'title'; save(); render(); break;
+      case 'title-start':
+        if (ui.screen !== 'title') break;
+        ui.screen = 'hub'; ui.tab = 'tavern'; ui.lastHubRender = 0;
+        checkResultPopup();
+        save(); render(); break;
+      case 'tab': ui.tab = id; ui.confirmReset = false; render(); break;
+      case 'subt': ui.shopTab = id; render(); break;
+      case 'back-to-exp': if (s.expedition) { ui.screen = 'expedition'; render(); } break;
+      case 'accept-quest':
+        res = e.acceptQuest(s, id, t);
+        if (res.ok) { ui.screen = 'expedition'; ui.logFilter = 'live'; ui.assign = null; ui.hpPrev = {}; save(); render(); }
+        else toast(res.msg);
+        break;
+      case 'accept-promo':
+        res = e.acceptPromotion(s, id, el.getAttribute('data-route'), t);
+        if (res.ok) { ui.screen = 'expedition'; ui.logFilter = 'live'; ui.assign = null; ui.hpPrev = {}; save(); render(); }
+        else toast(res.msg);
+        break;
+      case 'hire':
+        res = e.hire(s, id, t);
+        toast(res.msg); save(); render(); break;
+      case 'recruit-refresh':
+        res = e.refreshRecruit(s, t);
+        toast(res.ok ? '모집서를 새로 받았습니다.' : res.msg); save(); render(); break;
+      case 'toggle-party':
+        res = e.toggleParty(s, id);
+        if (!res.ok) toast(res.msg); save(); render(); break;
+      case 'set-leader':
+        res = e.setLeader(s, id);
+        if (!res.ok) toast(res.msg); save(); render(); break;
+      case 'open-records': ui.modal = 'records'; render(); break;
+      case 'open-record': ui.modal = 'record'; ui.recordId = id; ui.recordFilter = 'novel'; render(); break;
+      case 'record-filter': ui.recordFilter = id; render(); break;
+      case 'close-modal': ui.modal = null; ui.recordId = null; render(); break;
+      case 'close-result':
+        if (s.lastResult) ui.seenResult = s.lastResult.recordId;
+        s.lastResult = null;
+        ui.resultOpen = false; ui.screen = 'hub'; ui.tab = 'tavern'; save(); render(); break;
+      case 'shop-buy':
+        res = e.buy(s, id, t); toast(res.msg); save(); render(); break;
+      case 'sell-gear':
+        res = e.sellGear(s, id); toast(res.msg); save(); render(); break;
+      case 'sell-bag':
+        res = e.sellBagItem(s, id, 1); toast(res.msg); save(); render(); break;
+      case 'craft':
+        res = e.craft(s, id); toast(res.msg); save(); render(); break;
+      case 'disassemble':
+        res = e.disassemble(s, id); toast(res.msg); save(); render(); break;
+      case 'upgrade-backpack':
+        res = e.upgradeBackpack(s); toast(res.msg); save(); render(); break;
+      case 'unassign-cons':
+        res = e.unassignConsumable(s, el.getAttribute('data-member'), parseInt(el.getAttribute('data-slot'), 10));
+        if (!res.ok) toast(res.msg || '옮기지 못했습니다.'); save(); render(); break;
+      case 'return-home':
+        res = e.returnHome(s, t);
+        if (res.ok) { ui.screen = 'hub'; ui.tab = 'tavern'; ui.assign = null; ui.hpPrev = {}; ui.modal = null; ui.resultOpen = !!s.lastResult; save(); render(); }
+        break;
+      case 'escape':
+        res = e.escapeAttempt(s, false, t);
+        if (!res.ok) toast(res.msg || '도주할 수 없습니다.');
+        if (!s.expedition) checkResultPopup();
+        save(); render(); break;
+      case 'smoke':
+        res = e.escapeAttempt(s, true, t);
+        if (!res.ok) toast(res.msg || '연막탄이 없습니다.');
+        if (!s.expedition) checkResultPopup();
+        save(); render(); break;
+      case 'choose-opt':
+        res = e.choose(s, id, ui.assign, t);
+        if (!res.ok) toast(res.msg || '선택할 수 없습니다.');
+        ui.assign = null; if (!s.expedition) checkResultPopup(); save(); render(); break;
+      case 'select-member':
+        ui.assign = (ui.assign === id) ? null : id; render(); break;
+      case 'exp-log':
+        ui.logFilter = id; render(); break;
+      case 'reset-save':
+        if (!ui.confirmReset) { ui.confirmReset = true; toast('한 번 더 누르면 저장이 초기화됩니다.'); render(); }
+        else { try { if (LS) LS.removeItem(SAVE_KEY); } catch (err) { } init(); }
+        break;
+      case 'modal-back':
+        ui.modal = null; ui.recordId = null; render(); break;
+      default: break;
+    }
+  }
+
+  function handleChange(el) {
+    var act = el.getAttribute('data-act');
+    var s = st(), e = eng();
+    if (act === 'equip-select') {
+      var member = el.getAttribute('data-member'), slot = el.getAttribute('data-slot');
+      if (el.value === 'none') e.unequip(s, member, slot); else e.equip(s, member, el.value);
+      save(); render();
+    } else if (act === 'assign-cons') {
+      var mid = el.getAttribute('data-member'), si = parseInt(el.getAttribute('data-slot'), 10);
+      if (el.value) { var res = e.assignConsumable(s, mid, si, el.value); if (!res.ok) toast(res.msg); }
+      save(); render();
+    }
+  }
+
+  function bindEvents() {
+    document.addEventListener('click', function (ev) {
+      var tgt = ev.target;
+      var el = tgt && tgt.closest ? tgt.closest('[data-act]') : null;
+      var stop = tgt && tgt.closest ? tgt.closest('[data-stop]') : null;
+      if (stop && el && !stop.contains(el)) return; // 모달 내부 빈 곳 클릭은 닫지 않음
+      if (!el) return;
+      var act = el.getAttribute('data-act');
+      if (!act) return;
+      if (el.tagName === 'SELECT') return; // select 는 change 이벤트로 처리
+      handleClick(act, el.getAttribute('data-id') || '', el);
+    });
+    document.addEventListener('change', function (ev) {
+      var el = ev.target;
+      if (el && el.getAttribute && el.getAttribute('data-act')) handleChange(el);
+    });
+  }
+
+  // --- 공개 ---
+  App.init = init;
+  App.loop = loop;
+  App.render = render;
+  App.handleClick = function (act, id) { handleClick(act, id, { getAttribute: function (n) { return n === 'data-route' ? (window.__LPF_ROUTE || '') : (n === 'data-member' ? (window.__LPF_MEMBER || '') : ''); } }); };
+  App.toast = toast;
+  App.save = save;
+
+  if (typeof window !== 'undefined' && !window.__LPF_NO_AUTOSTART) {
+    var start = function () { bindEvents(); init(); };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+  } else if (typeof document !== 'undefined') {
+    bindEvents();
+  }
 })();

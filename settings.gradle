@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "TavernCardGame"
+rootProject.name = "LittlePocketFantasy"
 include ':app'
