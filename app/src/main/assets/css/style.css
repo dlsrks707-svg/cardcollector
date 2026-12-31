@@ -558,3 +558,7 @@ details.codex summary { font-weight: 800; cursor: pointer; }
 @keyframes promoFlash { 0%, 100% { text-shadow: none; } 50% { text-shadow: 0 0 14px #ffcf4a; transform: scale(1.04); } }
 .craft-great-toast { animation: titlePop .35s cubic-bezier(.2,1.5,.4,1); }
 .opt-btn.risk-mid { background: linear-gradient(180deg, #fff3d0, #f2d48f); }
+
+/* 미믹 3선택지 카드의 보물상자 일러스트 */
+.eb-prompt .eb-art { float: left; width: 46px; height: 54px; margin: 0 8px 2px 0; border: 2px solid #0c0704; border-radius: 8px; object-fit: cover; box-shadow: 0 2px 0 rgba(0,0,0,.4); }
+.eb-prompt::after { content: ""; display: block; clear: both; }

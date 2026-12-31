@@ -1052,7 +1052,8 @@
     h += '<div class="exp-bottom">';
     if (exp.phase === 'choice' && exp.pending) {
       var pend = exp.pending;
-      h += '<div class="eb-prompt">' + esc(pend.title) + '<div class="eb-desc">' + esc(pend.desc || '') + '</div></div>';
+      h += '<div class="eb-prompt">' + (pend.kind === 'mimic' ? '<img class="eb-art" src="' + art((DATA.artSpecial && DATA.artSpecial.chest) || 'm_chest') + '" alt="">' : '') +
+        '<span>' + esc(pend.title) + '</span><div class="eb-desc">' + esc(pend.desc || '') + '</div></div>';
       if (pend.kind !== 'mimic') {
         var sel = null;
         exp.members.forEach(function (m) { if (m.id === ui.assign) sel = m; });
