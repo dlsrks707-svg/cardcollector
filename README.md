@@ -80,7 +80,7 @@ node tests/v12.test.js       # 7건 (75장 WebP 해상도 · v1.1.0 해시 75개
 ./gradlew testDebugUnitTest
 ```
 
-- 빌드 산출물: `app/build/outputs/apk/debug/app-debug.apk` (디버그 키 서명, 약 8.0MB)
+- 빌드 산출물: `app/build/outputs/apk/debug/app-debug.apk` (디버그 키 서명, 약 9.5MB — `apk/little-pocket-fantasy-v1.2.0.apk` 와 동일 파일)
 - 연결된 GitHub App 에 workflows 권한이 없어 GitHub Actions 대신 로컬 빌드 후 Release 에셋으로 업로드합니다.
 
 ## 5. 폴더 구조
