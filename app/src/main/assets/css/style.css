@@ -6,13 +6,13 @@
   --parch: #f7e7c3;
   --parch2: #ecd3a3;
   --parch3: #d9b97e;
-  --orange: #e8872b;
-  --orange2: #f5a94a;
-  --red: #c94a3d;
-  --green: #4e9a51;
-  --blue: #3e7cb1;
-  --purple: #7b4fa0;
-  --gold: #f2c14e;
+  --orange: #ff7d1a;
+  --orange2: #ffad3d;
+  --red: #e8433a;
+  --green: #2a9d5c;
+  --blue: #2f8fe0;
+  --purple: #9a4dff;
+  --gold: #ffd23f;
   --shadow: rgba(0, 0, 0, .45);
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -286,24 +286,24 @@ details.codex summary { font-weight: 800; cursor: pointer; }
 /* ---------- 배경 일러스트 (타이틀 · 인트로 · 거점 헤더) ---------- */
 .intro-screen {
   background:
-    linear-gradient(180deg, rgba(10, 6, 3, .58) 0%, rgba(10, 6, 3, .42) 45%, rgba(10, 6, 3, .86) 100%),
+    linear-gradient(180deg, rgba(16, 7, 30, .6) 0%, rgba(16, 7, 30, .42) 45%, rgba(12, 5, 24, .88) 100%),
     url(../art/bg_title.webp) center / cover no-repeat,
     radial-gradient(circle at 50% 20%, #4a2b15 0%, #1b1009 60%, #0d0704 100%);
 }
 .title-screen {
   background:
-    linear-gradient(180deg, rgba(10, 6, 3, .35) 0%, rgba(10, 6, 3, .25) 40%, rgba(10, 6, 3, .85) 100%),
+    linear-gradient(180deg, rgba(18, 8, 34, .38) 0%, rgba(18, 8, 34, .24) 40%, rgba(13, 5, 26, .86) 100%),
     url(../art/bg_title.webp) center / cover no-repeat,
     radial-gradient(circle at 50% 30%, #5b3518 0%, #23140a 55%, #0d0704 100%);
 }
 .title-emblem { animation: emblemGlow 2.8s ease-in-out infinite alternate; }
-@keyframes emblemGlow { from { box-shadow: 0 8px 0 rgba(0,0,0,.5), 0 0 26px rgba(242,193,78,.25); } to { box-shadow: 0 8px 0 rgba(0,0,0,.5), 0 0 56px rgba(242,193,78,.6); } }
-.title-logo { text-shadow: 3px 3px 0 #3a1d08, 0 0 24px rgba(242,193,78,.55), 0 4px 14px rgba(0,0,0,.8); }
+@keyframes emblemGlow { from { box-shadow: 0 8px 0 rgba(0,0,0,.5), 0 0 26px rgba(255,210,63,.3), 0 0 46px rgba(80,220,255,.18); } to { box-shadow: 0 8px 0 rgba(0,0,0,.5), 0 0 56px rgba(255,210,63,.62), 0 0 80px rgba(80,220,255,.36); } }
+.title-logo { text-shadow: 3px 3px 0 #2a0f3d, 0 0 24px rgba(255,210,63,.65), 0 0 44px rgba(80,220,255,.35), 0 4px 14px rgba(0,0,0,.8); }
 .title-sub { text-shadow: 0 2px 4px rgba(0,0,0,.85); }
 
 .hub-header {
   background:
-    linear-gradient(90deg, rgba(24, 13, 7, .9) 0%, rgba(24, 13, 7, .72) 55%, rgba(24, 13, 7, .55) 100%),
+    linear-gradient(90deg, rgba(20, 9, 30, .9) 0%, rgba(20, 9, 30, .72) 55%, rgba(20, 9, 30, .55) 100%),
     url(../art/bg_tavern.webp) center 62% / cover no-repeat,
     linear-gradient(180deg, #3a2113, #24140a);
 }

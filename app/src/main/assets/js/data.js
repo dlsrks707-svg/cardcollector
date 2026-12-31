@@ -13,14 +13,14 @@
 
   DATA.app = {
     name: '리틀 포켓 판타지',
-    version: '1.1.0',
+    version: '1.2.0',
     saveKey: 'lpf.save.v1',
     speedKey: 'lpf.speed.v1',
     settingsKey: 'lpf.settings.v1'
   };
 
-  /* ---------- v1.1.0 전용 일러스트 · 배경 · 사운드 매핑 ----------
-   * 모든 그림은 이번 버전에서 새로 생성한 전용 WebP 만 사용합니다.
+  /* ---------- v1.2.0 전용 일러스트 · 배경 · 사운드 매핑 ----------
+   * 모든 그림은 v1.2.0 에서 팬스킹풍 각진 팝아트 카툰으로 전부 새로 생성한 전용 WebP 입니다(75장 1:1 매핑 유지).
    * (경로: assets/art/<key>.webp, assets/audio/<파일>) */
   DATA.artThemes = {
     title: 'bg_title', tavern: 'bg_tavern',

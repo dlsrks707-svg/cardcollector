@@ -54,7 +54,7 @@ var OLD_ART = ('aurelia azathoth baker bat bell_ringer_acolyte brennan bron bubb
  * 1. 일러스트 교체 · 매핑 무결성
  * ========================================================= */
 test('v1.1.0 데이터: 버전 · 구 일러스트 파일 0개 · 새 파일만 존재', function () {
-  eq(DATA.app.version, '1.1.0', 'versionName 1.1.0');
+  eq(DATA.app.version, '1.2.0', 'versionName 1.2.0 (v1.1.0 이후 상위 버전)');
   eq(OLD_ART.length, 83, '구 일러스트 목록 83종');
   var leftover = ART_FILES.filter(function (n) { return OLD_ART.indexOf(n) >= 0; });
   eq(leftover.length, 0, '구 일러스트 파일이 하나도 남아 있지 않음: ' + leftover.join(','));

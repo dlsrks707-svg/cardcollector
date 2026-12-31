@@ -1,15 +1,15 @@
-# 🎮 리틀 포켓 판타지 (Little Pocket Fantasy) v1.1.0
+# 🎮 리틀 포켓 판타지 (Little Pocket Fantasy) v1.2.0
 
 **AFK 방치형 × 캐릭터 카드 × 라이트 TRPG** — 작은 가죽 주머니 하나로 떠나는 모험.
 잡몹과 길 탐색은 파티가 자동으로 밀고 가고, **돌발 사건 · 미믹 · 보스전**에서만 담당 파티원을 지정해 **선택지 + d20 주사위**로 개입하는 안드로이드 게임입니다.
 
 - 기획서: `docs/AFK_TRPG_기획서_v2.2.md` (v2.1 + 2026-12-29 밤~30 확정 사항 + 앱 이름)
-- 패키지: `com.dlsrks707.littlepocketfantasy` · versionCode 2 / versionName 1.1.0
+- 패키지: `com.dlsrks707.littlepocketfantasy` · versionCode 3 / versionName 1.2.0
 - SDK: compileSdk 34 / minSdk 24 / targetSdk 34 · **인터넷 권한 없음 · 완전 오프라인**(진동 VIBRATE 만 햅틱용) · 진행 상황은 기기 안 `localStorage` 저장
-- APK: `apk/little-pocket-fantasy-v1.1.0.apk` (GitHub Release `v1.1.0` 에셋과 동일 파일) · 이전 버전 `apk/little-pocket-fantasy-v1.0.0.apk`
+- APK: `apk/little-pocket-fantasy-v1.2.0.apk` (GitHub Release `v1.2.0` 에셋과 동일 파일) · 이전 버전 `apk/little-pocket-fantasy-v1.1.0.apk`, `apk/little-pocket-fantasy-v1.0.0.apk`
 - 저장소: https://github.com/dlsrks707-svg/cardcollector (기존 '시작의 선술집' 내용을 모두 지우고 이 프로젝트로 교체)
-- 릴리스: https://github.com/dlsrks707-svg/cardcollector/releases/tag/v1.1.0 (이전: v1.0.0)
-- 릴리스 노트: `RELEASE_NOTES_v1.1.0.md`
+- 릴리스: https://github.com/dlsrks707-svg/cardcollector/releases/tag/v1.2.0 (이전: v1.1.0, v1.0.0)
+- 릴리스 노트: `RELEASE_NOTES_v1.2.0.md` (이전: `RELEASE_NOTES_v1.1.0.md`, `RELEASE_NOTES_v1.0.0.md`)
 
 ## 1. 게임 흐름
 
@@ -44,8 +44,10 @@
 - **AFK 방치**: 앱을 꺼 둔 시간만큼 `advance()`가 자동 진행, `[방치]` 표시 모험 일지 저장, 최근 20건 '지난 원정 기록' 열람(소설 모드/하이라이트)
 - **저장**: `localStorage` (`lpf.save.v1`), 저장 초기화 2단계 확인
 
-### 화면 (`app.js` + `style.css` + `audio.js`) — v1.1.0 리뉴얼
-- 서양 카툰풍 UI(굵은 외곽선 · 셀 셰이딩). 기존 '시작의 선술집' WebP 83종은 **전부 삭제**, 이번에 `images` 로 새로 만든 전용 일러스트 **75장**(직종 30 · 몬스터/보스/기믹 34 · 배경 11)만 사용
+### 화면 (`app.js` + `style.css` + `audio.js`) — v1.2.0 아트 대개편
+- **v1.2.0 팬스킹(Panty & Stocking with Garterbelt)풍 각진 팝아트 카툰**: 두꺼운 순검정 외곽선 · 쨍한 네온/팝 대비(퍼플·마젠타·시안·애시드 그린·골드) · 플랫 셀 셰이딩 · 기하학 버스트/하프톤 배경 · 컴팩트한 데포르메. 기준 샘플은 미믹(`m_mimic`, 샘플 그대로 채택), 검객(`j_swordsman`)은 피드백에 따라 폐기 후 새로 제작(긴 흑발·다크 망토·무심한 반눈·얇은 기하학 검)
+- 일러스트 **75장 전면 교체**(직종 30 · 몬스터/보스/기믹 34 · 배경 11, 파일명은 v1.1.0과 1:1 동일). v1.1.0 그림은 단 1장도 남기지 않았고 구 '시작의 선술집' 자산 0장. 원본 PNG는 `little-pocket-fantasy-art-v12/raw/`
+- UI 악센트 미세 보정: 주황·금·보라·초록·파랑을 더 쨍하게, 타이틀/인트로/허브 헤더 오버레이를 짙은 보라 톤으로 (레이아웃 변화 없음)
 - v1.1.0 연출: 돌진·흔들림·히트 플래시, 데미지 숫자 팝업(일반/치명타/회복/막기/IMMUNE/속성), 사선 베기, 두 조각 대각선 절단+빛 줄기, 이동 패럴랙스 배경+파티클, d20 주사위 회전→"탁!" 연출, 보스/미믹/증원/암상인/강적 컷인 배너, 선택지 성공·대성공 확률 배지, 1x/2x 속도 토글
 - 사운드: Web Audio 프로시저럴 효과음 20종 + `music` 생성 BGM 2곡(`assets/audio/bgm_tavern.mp3`·`bgm_dungeon.mp3`, 56kbps 모노 약 350KB), BGM/효과음 ON/OFF 토글(상태 저장), onPause 일시정지/onResume 재개
 - 햅틱: 치명타·보스 등장·미믹 기습·대성공·증원에 짧은 진동(`LPFNative.vibrate` 브리지, `navigator.vibrate` 대체)
@@ -56,7 +58,8 @@
 - 기질 81종은 전부 데이터에 있고 주요 기질(의심병·겁쟁이·날카로운 애꾸눈·행운아·튼튼한 체격·민감한 청각·빠른 회복·고대어 숙달·노련한 정찰 등)은 전투·판정·골드·도주에 직접 작동하지만, 일부 기질(변덕쟁이·불면증·결벽증·미신 맹신 등)은 설명과 태그 보정 수준으로만 반영되어 개별 전용 연출은 없습니다.
 - 직종 45종의 고유 스탯 배분은 14개 아키타입으로 묶어 적용했고, 직종 전용 스킬은 태그·스탯 보정과 서술로 표현했습니다(광전사 체력 비례 공격↑ 등 일부만 직접 구현).
 - 돌발 사건 템플릿 16종을 던전별로 재사용하며, 던전 9곳의 구간 시간(14~42초)은 앱 플레이 감각을 위해 기획서 초안(10분~3시간)보다 짧게 잡았습니다.
-- v1.1.0에서 카드 일러스트는 전부 새로 생성했습니다(구 자산 0장). 다만 직종 45종을 새 일러스트 30장으로 계열별 공유합니다(예: 검객·용병·모험가 = 같은 검사 일러스트).
+- v1.2.0에서 일러스트 75장을 팬스킹풍으로 전부 새로 생성했습니다(구 자산 0장). 다만 직종 45종을 30장으로 계열별 공유합니다(예: 검객·용병·모험가 = 같은 검객 일러스트).
+- 이미지 생성 모델이 원본을 3:4(1152×864 배경은 4:3)로 내주어, 카드는 가운데를 2:3으로 크롭해 480×720으로 맞췄습니다(v1.1.0과 같은 방식). 가장자리에 걸린 무기 끝 등이 아주 조금 잘릴 수 있습니다.
 - "부활 시 빛 연출"은 부활 기믹이 없어, 다운된 파티원이 다시 일어나는 회복 상황의 빛 연출로만 구현했습니다.
 - 배경 패럴랙스는 이동 컷신에만 적용(전투 무대는 고정 배경)하고, 헤드리스 브라우저가 없어 실제 픽셀 스크린샷 검증은 jsdom 검증으로 대신했습니다.
 
@@ -67,9 +70,10 @@
 ```bash
 # 엔진 테스트 (Node.js)
 node tests/engine.test.js   # 46건
-# 화면 테스트 (jsdom) + v1.1.0 리뉴얼 테스트
+# 화면 테스트 (jsdom) + v1.1.0 리뉴얼 테스트 + v1.2.0 아트 교체 테스트
 node tests/ui.test.js        # 16건
 node tests/v11.test.js       # 13건 (일러스트 매핑 · 사운드 · 연출 · 속도)
+node tests/v12.test.js       # 7건 (75장 WebP 해상도 · v1.1.0 해시 75개와 전부 불일치 · 매핑 · 버전)
 # APK 빌드 + lint
 ./gradlew lintDebug assembleDebug
 # (선택) Robolectric 액티비티 기동 테스트
@@ -87,12 +91,12 @@ little-pocket-fantasy/
 │  ├─ java/com/dlsrks707/littlepocketfantasy/MainActivity.kt   # WebView 액티비티 (오류 시 안내 화면)
 │  ├─ assets/
 │  │  ├─ index.html · css/style.css · js/{data,engine,app,audio}.js
-│  │  ├─ art/*.webp                                            # v1.1.0 새 일러스트 75장 (j_* 직종 · m_* 몬스터 · bg_* 배경)
+│  │  ├─ art/*.webp                                            # v1.2.0 팬스킹풍 새 일러스트 75장 (j_* 직종 · m_* 몬스터 · bg_* 배경)
 │  │  └─ audio/{bgm_tavern,bgm_dungeon}.mp3                    # BGM 2곡 (56kbps 모노 약 350KB)
 │  └─ res/values/{strings,themes,colors}.xml · drawable/ic_launcher.xml
 ├─ app/src/test/…/MainActivityLaunchTest.kt                    # Robolectric
-├─ tests/{engine.test.js, ui.test.js, v11.test.js}
+├─ tests/{engine.test.js, ui.test.js, v11.test.js, v12.test.js}
 ├─ docs/AFK_TRPG_기획서_v2.2.md
-├─ apk/{little-pocket-fantasy-v1.0.0.apk, little-pocket-fantasy-v1.1.0.apk}
-├─ RELEASE_NOTES_v1.0.0.md · RELEASE_NOTES_v1.1.0.md
+├─ apk/{little-pocket-fantasy-v1.0.0.apk, little-pocket-fantasy-v1.1.0.apk, little-pocket-fantasy-v1.2.0.apk}
+├─ RELEASE_NOTES_v1.0.0.md · RELEASE_NOTES_v1.1.0.md · RELEASE_NOTES_v1.2.0.md
 ```
