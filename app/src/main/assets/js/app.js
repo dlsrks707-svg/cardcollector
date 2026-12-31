@@ -12,13 +12,36 @@
   var GRADES = DATA.grades;
 
   var App = {
-    state: null, eng: null, ui: {}, timer: null, clock: function () { return Date.now(); }
+    state: null, eng: null, ui: {}, timer: null, clock: function () { return Date.now(); },
+    settings: { speed: 1 }, _clock: { lastReal: null, virt: null }
   };
   window.LPFApp = App;
 
   function eng() { return App.eng; }
   function st() { return App.state; }
-  function now() { return App.clock(); }
+  function au() { try { return window.LPFAudio || null; } catch (e) { return null; } }
+  function sfx(name) { try { var a = au(); if (a && a.sfx) a.sfx(name); } catch (e) { } }
+  function speed() { return App.settings && App.settings.speed === 2 ? 2 : 1; }
+  /* 가상 시계: 1x에서는 실제 시계와 같고, 2x에서는 시간이 두 배 속도로 흐릅니다. */
+  function now() {
+    var real = App.clock();
+    var cs = App._clock;
+    if (cs.virt === null || cs.lastReal === null || real < cs.lastReal) { cs.lastReal = real; cs.virt = real; }
+    else { cs.virt += (real - cs.lastReal) * speed(); cs.lastReal = real; }
+    return cs.virt;
+  }
+  function loadSpeed() {
+    try { var v = window.localStorage.getItem((DATA.app && DATA.app.speedKey) || 'lpf.speed.v1'); if (v === '2') App.settings.speed = 2; else App.settings.speed = 1; } catch (e) { }
+  }
+  function saveSpeed() {
+    try { if (LS) LS.setItem((DATA.app && DATA.app.speedKey) || 'lpf.speed.v1', String(speed())); } catch (e) { }
+  }
+  function vibrate(pattern) {
+    try {
+      if (window.LPFNative && window.LPFNative.vibrate) { window.LPFNative.vibrate(Array.isArray(pattern) ? pattern[0] : pattern); return; }
+      if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate(pattern);
+    } catch (e) { }
+  }
   function esc(s) {
     return String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -63,6 +86,285 @@
     return '<span class="quirk-chip ' + cls + '"' + (withTitle ? ' title="' + esc(q.desc) + '"' : '') + '>' + esc(q.name) + '</span>';
   }
 
+  /* =========================================================
+   * v1.1.0 연출 도우미 — 피해 숫자 · 베기 · 컷인 · 주사위 · 진동
+   * ========================================================= */
+  function themeBg(theme) { return (DATA.artThemes && DATA.artThemes[theme]) || 'bg_field'; }
+  function expTheme(exp) { var d = DATA.dungeonMap[exp.dungeonId]; return d ? d.theme : 'field'; }
+  function layerEl(id) { try { return document.getElementById(id); } catch (e) { return null; } }
+
+  /* 카드에 걸어 두는 짧은 효과(흔들림·번쩍임·돌진) — 렌더할 때 남은 시간이 있으면 클래스를 붙입니다. */
+  function fxKey(prefix, id) { return prefix + ':' + id; }
+  function setFx(key, prop, cls, dur) {
+    if (!App.ui) return;
+    if (!App.ui.fx) App.ui.fx = {};
+    var f = App.ui.fx[key] || (App.ui.fx[key] = {});
+    f[prop] = { until: now() + (dur || 380), cls: cls };
+  }
+  function fxHas(key, prop, t) {
+    var f = App.ui && App.ui.fx && App.ui.fx[key];
+    return (f && f[prop] && f[prop].until > t) ? ' ' + f[prop].cls : '';
+  }
+  function resetFx() { if (App.ui) App.ui.fx = {}; }
+
+  function spawnPop(text, x, y, cls) {
+    var layer = layerEl('fx-layer'); if (!layer) return;
+    try {
+      var el = document.createElement('div');
+      el.className = 'dmg-pop' + (cls ? ' ' + cls : '');
+      el.textContent = text;
+      el.style.left = Math.round(x) + 'px'; el.style.top = Math.round(y) + 'px';
+      layer.appendChild(el);
+      setTimeout(function () { try { if (el.parentNode) el.parentNode.removeChild(el); } catch (e) { } }, 1150);
+    } catch (e) { }
+  }
+  function cardPoint(selector, ratio) {
+    try {
+      var el = document.querySelector(selector); if (!el) return null;
+      var r = el.getBoundingClientRect();
+      if (!r || (r.width === 0 && r.height === 0)) return null;
+      return { x: r.left + r.width / 2, y: r.top + r.height * (ratio || 0.45) };
+    } catch (e) { return null; }
+  }
+  function slashAt(pt, crit) {
+    var layer = layerEl('fx-layer'); if (!layer || !pt) return;
+    try {
+      var el = document.createElement('div');
+      el.className = 'slash-fx' + (crit ? ' crit' : '');
+      el.style.left = Math.round(pt.x) + 'px'; el.style.top = Math.round(pt.y) + 'px';
+      layer.appendChild(el);
+      setTimeout(function () { try { if (el.parentNode) el.parentNode.removeChild(el); } catch (e) { } }, 420);
+    } catch (e) { }
+  }
+
+  var cutinTimer = null;
+  function showCutin(big, sub, kind, ms) {
+    var layer = layerEl('cutin-layer'); if (!layer) return;
+    try {
+      layer.innerHTML = '';
+      var el = document.createElement('div');
+      el.className = 'cutin ' + (kind || 'boss');
+      el.innerHTML = '<div class="cutin-big">' + esc(big) + '</div>' + (sub ? '<div class="cutin-sub">' + esc(sub) + '</div>' : '');
+      layer.appendChild(el);
+      if (cutinTimer) clearTimeout(cutinTimer);
+      cutinTimer = setTimeout(function () { try { layer.innerHTML = ''; } catch (e) { } }, ms || 1600);
+    } catch (e) { }
+  }
+
+  var diceTimer = null, diceSpin = null;
+  function clearDice() {
+    if (diceSpin) { clearInterval(diceSpin); diceSpin = null; }
+    if (diceTimer) { clearTimeout(diceTimer); diceTimer = null; }
+    var layer = layerEl('dice-layer');
+    if (layer) { layer.classList.remove('show'); layer.innerHTML = ''; }
+  }
+  /* 선택지 d20 굴림: 0.7~1.0초 회전 후 “탁!” 멈추며 결과를 강조 (2x 속도에서는 짧게) */
+  function showDiceRoll(roll) {
+    if (!roll) return;
+    var layer = layerEl('dice-layer'); if (!layer) return;
+    try {
+      clearDice();
+      layer.classList.add('show');
+      var sp = speed();
+      if (roll.auto) {
+        layer.innerHTML = '<div class="dice-fx auto"><span>✓</span><span class="dice-label">자동 성공!</span></div>';
+        sfx('diceStop');
+        diceTimer = setTimeout(clearDice, Math.max(420, 700 / sp));
+        return;
+      }
+      if (roll.refused) {
+        layer.innerHTML = '<div class="dice-fx auto"><span>🤨</span><span class="dice-label">의심병 발동 — 거부!</span></div>';
+        sfx('warn');
+        diceTimer = setTimeout(clearDice, Math.max(520, 900 / sp));
+        return;
+      }
+      var box = document.createElement('div');
+      box.className = 'dice-fx';
+      var num = document.createElement('span'); num.textContent = '?';
+      var label = document.createElement('span'); label.className = 'dice-label'; label.textContent = '주사위 굴리는 중…';
+      box.appendChild(num); box.appendChild(label); layer.appendChild(box);
+      var spinMs = Math.max(320, Math.round(850 / sp));
+      var t0 = now();
+      sfx('dice');
+      diceSpin = setInterval(function () {
+        try {
+          if (now() - t0 >= spinMs) {
+            clearInterval(diceSpin); diceSpin = null;
+            var r = roll.result;
+            box.className = 'dice-fx ' + (r === 'great' ? 'great' : r === 'success' ? 'success' : 'fail');
+            num.textContent = String(roll.d20);
+            label.textContent = r === 'great' ? '대성공!' : r === 'success' ? ('성공! ' + roll.total + ' vs DC ' + roll.dc) : ('실패… ' + roll.total + ' vs DC ' + roll.dc);
+            sfx('diceStop');
+            if (r === 'great') { sfx('great'); vibrate([40, 30, 70]); }
+            else if (roll.d20 === 1) { sfx('fail'); vibrate(80); }
+            else sfx(r === 'success' ? 'tab' : 'fail');
+            diceTimer = setTimeout(clearDice, Math.max(520, 1100 / sp));
+          } else {
+            num.textContent = String(1 + Math.floor(Math.random() * 20));
+          }
+        } catch (e) { clearDice(); }
+      }, 55);
+    } catch (e) { }
+  }
+
+  function findEnemyByLabel(exp, label) {
+    if (!exp || !exp.battle) return null;
+    var list = exp.battle.enemies;
+    for (var i = 0; i < list.length; i++) if (list[i].label === label || list[i].name === label) return list[i];
+    return null;
+  }
+  function findExpMember(exp, name) {
+    if (!exp) return null;
+    for (var i = 0; i < exp.members.length; i++) if (exp.members[i].name === name) return exp.members[i];
+    return null;
+  }
+  function popOnEnemy(exp, en, text, cls) {
+    if (!en) return null;
+    var pt = cardPoint('.enemy-card[data-uid="' + en.uid + '"]', 0.42);
+    if (pt) spawnPop(text, pt.x + (Math.random() * 20 - 10), pt.y, cls);
+    return pt;
+  }
+  function popOnMember(exp, m, text, cls) {
+    if (!m) return null;
+    var pt = cardPoint('.p-card[data-id="' + m.id + '"]', 0.4);
+    if (pt) spawnPop(text, pt.x + (Math.random() * 16 - 8), pt.y, cls);
+    return pt;
+  }
+
+  /* 새로 쌓인 탐험 로그를 읽어 연출(타격·컷인·효과음·진동)을 발동합니다. */
+  function processLogFx(exp, l) {
+    if (!l || l.auto) return;
+    var text = l.text || '';
+    var m;
+    // --- 컷인 배너 + 경고음 ---
+    if (/보스전 —|보스 【/.test(text)) {
+      var bn = (text.match(/【(.+?)】/) || text.match(/보스전 — (.+?)!/) || [])[1] || '보스';
+      showCutin('WARNING!', '보스 출현 — ' + bn.replace(/이\(가\).*$/, ''), 'boss');
+      sfx('boss'); vibrate([90, 50, 130]);
+    } else if (/미믹이 모습을 드러냈다|미믹이다|미믹의 기습을 받았다|상자가 움직였다/.test(text)) {
+      showCutin('기습!', '미믹이다!', 'mimic');
+      sfx('mimic'); vibrate([60, 40, 100]);
+    } else if (/증원을 불러들였다/.test(text)) {
+      showCutin('증원!', '무리가 불려왔다!', 'reinforce');
+      sfx('warn'); vibrate(50);
+    } else if (/【암상인 조우】/.test(text)) {
+      showCutin('수상한 그림자', '암상인 등장', 'dark');
+      sfx('warn');
+    } else if (/^조우! (고대의 리치|흑단 관의 영주|균열의 감시자|공허의 서기관|증기 장갑 경비 골렘|맹독 늪 세이렌|가시왕관 약탈자 그로크|알파 늑대)/.test(text)) {
+      showCutin('ELITE!', '강적 출현', 'elite');
+      sfx('warn'); vibrate(60);
+    }
+
+    // --- 망령 물리 면역 ---
+    if ((m = text.match(/^👻 (.+?)의 .* 공격이 (.+?)에게 통하지 않는다/))) {
+      var enI = findEnemyByLabel(exp, m[2]);
+      if (enI) setFx(fxKey('e', enI.uid), 'shake', 'hit', 300);
+      popOnEnemy(exp, enI, 'IMMUNE!', 'immune');
+      sfx('immune');
+      return;
+    }
+
+    if (exp.battle) {
+      // --- 아군 공격 (치명타·속성 포함) ---
+      if ((m = text.match(/^(?:💥 치명타! )?(.+?)이\(가\) (.+?)에게 (\d+)의 피해/))) {
+        var crit = text.indexOf('치명타') >= 0;
+        var elem = /속성\)/.test(text);
+        var attacker = findExpMember(exp, m[1]);
+        var tgt = findEnemyByLabel(exp, m[2]);
+        if (attacker) setFx(fxKey('p', attacker.id), 'lunge', 'lunge', 320);
+        if (tgt) {
+          setFx(fxKey('e', tgt.uid), 'shake', crit ? 'crit-hit' : 'hit', crit ? 470 : 360);
+          setFx(fxKey('e', tgt.uid), 'flash', 'flash', crit ? 470 : 340);
+          var pt = popOnEnemy(exp, tgt, (crit ? '💥 ' : '') + m[3], crit ? 'crit' : (elem ? 'elem' : ''));
+          if (crit) slashAt(pt, true);
+          else if (elem) slashAt(pt, false);
+        }
+        sfx(crit ? 'crit' : 'hit');
+        if (crit) vibrate(55);
+        return;
+      }
+      // --- 적 공격 ---
+      if ((m = text.match(/^(.+?)의 공격! (.+?)에게 (\d+)의 피해/))) {
+        var enA = findEnemyByLabel(exp, m[1]);
+        var victim = findExpMember(exp, m[2]);
+        if (enA) setFx(fxKey('e', enA.uid), 'lunge', 'lunge', 320);
+        if (victim) {
+          setFx(fxKey('p', victim.id), 'shake', 'hit', 360);
+          setFx(fxKey('p', victim.id), 'flash', 'flash', 340);
+          popOnMember(exp, victim, '-' + m[3], 'hurt');
+        }
+        sfx('hit'); vibrate(25);
+        return;
+      }
+      // --- 막아냈다 ---
+      if ((m = text.match(/^🛡️ (.+?)이\(가\) (.+?)의 공격을 막아냈다\. \((\d+) 피해\)/))) {
+        var vBlock = findExpMember(exp, m[1]);
+        if (vBlock) {
+          setFx(fxKey('p', vBlock.id), 'shake', 'hit', 320);
+          setFx(fxKey('p', vBlock.id), 'flash', 'blocked', 340);
+          popOnMember(exp, vBlock, '🛡️ 막기 -' + m[3], 'block');
+        }
+        sfx('block'); vibrate(20);
+        return;
+      }
+      // --- 흘렸다 / 빗나갔다 ---
+      if ((m = text.match(/^(.+?)이\(가\) (.+?)의 공격을 흘렸다/))) {
+        var vDodge = findExpMember(exp, m[1]);
+        if (vDodge) { popOnMember(exp, vDodge, '회피!', 'dodge'); }
+        sfx('dodge');
+        return;
+      }
+      if (/의 공격이 빗나갔다/.test(text)) { sfx('dodge'); return; }
+    }
+
+    // --- 회복 ---
+    if ((m = text.match(/^🧪 (.+?)이\(가\) .*\(\+(\d+) HP\)/))) {
+      var vHeal = findExpMember(exp, m[1]);
+      if (vHeal) { popOnMember(exp, vHeal, '+' + m[2], 'heal'); }
+      sfx('heal');
+      return;
+    }
+    if (/전투 승리!/.test(text)) { sfx('victory'); return; }
+    if (/적들이 모두 달아났다/.test(text)) { sfx('dodge'); return; }
+    if (/^⚔️ .+을\(를\) 쓰러뜨렸다/.test(text)) { sfx('crit'); vibrate(40); return; }
+    if ((m = text.match(/^💀 (.+?)이\(가\) .*(쓰러졌다|독에|출혈로|추격 피해로)/))) {
+      var vDown = findExpMember(exp, m[1]);
+      if (vDown) setFx(fxKey('p', vDown.id), 'shake', 'hit', 420);
+      sfx('defeat'); vibrate([50, 40, 70]);
+      return;
+    }
+    if (/획득|챙겼다|G를 얻었다|상자에서/.test(text)) { sfx(/장비|발견/.test(text) ? 'loot' : 'coin'); return; }
+    if (/승급 완료|전직:/.test(text)) { sfx('levelup'); return; }
+  }
+
+  function scanFx() {
+    var exp = App.state && App.state.expedition;
+    var ui = App.ui;
+    if (!exp || !ui) return;
+    if (!ui.fx) ui.fx = {};
+    var log = exp.log || [];
+    if (ui.logExpRef !== exp) {
+      ui.logExpRef = exp;
+      ui.logSeen = (log.length >= 2 && /^목표:/.test(log[1].text || '')) ? 2 : log.length;
+      ui.logLastRef = log[log.length - 1] || null;
+      return;
+    }
+    if (ui.logSeen > log.length || (ui.logSeen > 0 && log[ui.logSeen - 1] !== ui.logLastRef)) {
+      var idx = ui.logLastRef ? log.indexOf(ui.logLastRef) : -1;
+      ui.logSeen = idx >= 0 ? idx + 1 : Math.max(0, log.length - 40);
+    }
+    if (ui.screen !== 'expedition') {
+      ui.logSeen = log.length;
+      ui.logLastRef = log[log.length - 1] || null;
+      return;
+    }
+    for (var i = ui.logSeen; i < log.length; i++) {
+      try { processLogFx(exp, log[i]); } catch (e) { /* 연출 오류는 게임을 막지 않습니다 */ }
+    }
+    ui.logSeen = log.length;
+    ui.logLastRef = log[log.length - 1] || null;
+  }
+
   function toast(msg) {
     if (!msg) return;
     App.ui.toast = msg; App.ui.toastUntil = now() + 2600;
@@ -79,12 +381,14 @@
    * ========================================================= */
   function init() {
     var t = now();
+    loadSpeed();
+    try { var a0 = au(); if (a0 && a0.loadSettings) a0.loadSettings(); } catch (e) { }
     var raw = null;
     try { raw = LS ? LS.getItem(SAVE_KEY) : null; } catch (e) { raw = null; }
     var state = null;
     if (raw) { try { state = JSON.parse(raw); if (!state || state.v !== 1) state = null; } catch (e) { state = null; } }
     var seed = ((t >>> 0) ^ (raw ? raw.length * 2654435761 : 0) ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0;
-    App.eng = E.createEngine(DATA, { seed: seed, now: function () { return App.clock(); } });
+    App.eng = E.createEngine(DATA, { seed: seed, now: function () { return now(); } });
     if (!state) {
       state = App.eng.newState(t);
     } else {
@@ -100,7 +404,8 @@
       logFilter: 'live', assign: null,
       seenResult: null,
       resultOpen: false,
-      confirmReset: false, lastHubRender: 0, hpPrev: {}, toast: '', toastUntil: 0
+      confirmReset: false, lastHubRender: 0, hpPrev: {}, downPrev: {}, toast: '', toastUntil: 0,
+      fx: {}, logExpRef: null, logSeen: 0, logLastRef: null, tabAnimUntil: 0, bgmTrack: null
     };
     if (App.timer) { clearInterval(App.timer); App.timer = null; }
     if (!window.__LPF_NO_AUTOSTART) App.timer = setInterval(loop, 600);
@@ -119,6 +424,7 @@
     var ui = App.ui;
     if (App.state.expedition) {
       App.eng.tick(App.state, t);
+      try { scanFx(); } catch (e) { }
     }
     if (ui.toastUntil && t > ui.toastUntil) { ui.toast = ''; ui.toastUntil = 0; toastElHide(); }
     // 결과 팝업
@@ -151,6 +457,12 @@
     var root = document.getElementById('app');
     if (!root) return;
     var ui = App.ui, s = App.state;
+    // 화면에 맞는 BGM (거점·타이틀: 선술집 / 탐험: 던전)
+    var track = (ui.screen === 'expedition' && s.expedition) ? 'dungeon' : ((ui.screen === 'hub' || ui.screen === 'title') ? 'tavern' : null);
+    if (track !== ui.bgmTrack) {
+      ui.bgmTrack = track;
+      try { var a = au(); if (a && a.playBgm) a.playBgm(track); } catch (e) { }
+    }
     var html = '';
     if (ui.screen === 'intro') html = renderIntro();
     else if (ui.screen === 'title') html = renderTitle();
@@ -163,6 +475,14 @@
     if (logEl) logEl.scrollTop = logEl.scrollHeight;
   }
 
+  function soundToggleButtons() {
+    var a = au();
+    var bgmOn = a && a.isBgmOn ? a.isBgmOn() : true;
+    var sfxOn = a && a.isSfxOn ? a.isSfxOn() : true;
+    return '<button class="btn small gray snd-btn' + (bgmOn ? '' : ' off') + '" data-act="toggle-bgm" title="배경음악 켜기/끄기">🎵</button>' +
+      '<button class="btn small gray snd-btn' + (sfxOn ? '' : ' off') + '" data-act="toggle-sfx" title="효과음 켜기/끄기">🔊</button>';
+  }
+
   function renderIntro() {
     var lines = DATA.intro.map(function (l) { return '<p class="intro-line">' + esc(l) + '</p>'; }).join('');
     return '<div class="intro-screen"><div class="intro-lines">' + lines + '</div>' +
@@ -171,8 +491,10 @@
   function renderTitle() {
     var s = st();
     var foot = s.expedition ? ('원정 진행 중 — ' + esc(s.expedition.quest.title)) : (s.members.length + '명의 파티원 · ' + fmt(s.gold) + 'G');
+    var emblem = (DATA.artSpecial && DATA.artSpecial.emblem) || 'j_wanderer';
     return '<div class="title-screen" data-act="title-start">' +
-      '<div class="title-emblem"><img src="' + art('tom') + '" alt=""></div>' +
+      '<div style="position:absolute;top:14px;right:14px;display:flex;gap:6px;z-index:2">' + soundToggleButtons() + '</div>' +
+      '<div class="title-emblem"><img src="' + art(emblem) + '" alt=""></div>' +
       '<div class="title-logo">리틀 포켓 판타지</div>' +
       '<div class="title-sub">AFK 방치형 × 캐릭터 카드 × 라이트 TRPG</div>' +
       '<div class="tap-start">' + esc(DATA.titleTap) + '</div>' +
@@ -192,7 +514,7 @@
     ];
     var h = '<div class="hub">';
     h += '<div class="hub-header"><div class="h-title">🍺 리틀 포켓 판타지</div>' +
-      '<span class="pill">💰 ' + fmt(s.gold) + ' G</span></div>';
+      '<span class="pill">💰 ' + fmt(s.gold) + ' G</span>' + soundToggleButtons() + '</div>';
     if (s.expedition) {
       var exp = s.expedition;
       var nextTxt = '';
@@ -202,7 +524,7 @@
       h += '<div class="hub-banner"><span class="grow">⚔️ 원정 진행 중 — ' + esc(exp.quest.title) + ' (' + nextTxt + ')</span>' +
         '<button class="btn small" data-act="back-to-exp">탐험 화면으로</button></div>';
     }
-    h += '<div class="hub-body">';
+    h += '<div class="hub-body' + (ui.tabAnimUntil && ui.tabAnimUntil > now() ? ' tab-anim' : '') + '">';
     if (ui.tab === 'tavern') h += renderTavern();
     else if (ui.tab === 'shop') h += renderShop();
     else if (ui.tab === 'craft') h += renderCraft();
@@ -514,7 +836,12 @@
     });
     h += '</details></div>';
 
-    h += '<div class="panel"><h2>⚙️ 저장</h2><p class="muted">진행 상황은 기기 안에만 자동 저장됩니다. (인터넷 권한 없음)</p>' +
+    h += '<div class="panel"><h2>⚙️ 설정 · 저장</h2>' +
+      '<div class="row wrap" style="margin-bottom:6px;gap:6px">' +
+      '<button class="btn small gray snd-btn' + (au() && au().isBgmOn && !au().isBgmOn() ? ' off' : '') + '" data-act="toggle-bgm">🎵 BGM ' + (au() && au().isBgmOn && !au().isBgmOn() ? 'OFF' : 'ON') + '</button>' +
+      '<button class="btn small gray snd-btn' + (au() && au().isSfxOn && !au().isSfxOn() ? ' off' : '') + '" data-act="toggle-sfx">🔊 효과음 ' + (au() && au().isSfxOn && !au().isSfxOn() ? 'OFF' : 'ON') + '</button>' +
+      '<button class="btn small gray speed-btn' + (speed() === 2 ? ' on' : '') + '" data-act="speed">⏩ 전투 속도 ' + speed() + 'x</button></div>' +
+      '<p class="muted">진행 상황은 기기 안에만 자동 저장됩니다. (인터넷 권한 없음)</p>' +
       '<button class="btn small red" data-act="reset-save">' + (App.ui.confirmReset ? '정말 처음부터 다시 시작하기' : '저장 초기화 (처음부터)') + '</button></div>';
     return h;
   }
@@ -542,7 +869,7 @@
       var logs = rec.log || [];
       if (ui.recordFilter === 'highlight') logs = logs.filter(function (l) { return l.highlight; });
       var lines = logs.map(function (l) {
-        return '<div class="lg' + (l.highlight ? ' hl' : '') + '"><span class="tm">' + fmtClock(l.t - rec.startedAt) + '</span>' + esc(l.text) + (l.auto ? ' <span class="muted">[방치]</span>' : '') + '</div>';
+        return '<div class="' + expLogClass(l) + (l.highlight ? ' hl' : '') + '"><span class="tm">' + fmtClock(l.t - rec.startedAt) + '</span>' + esc(l.text) + (l.auto ? ' <span class="muted">[방치]</span>' : '') + '</div>';
       }).join('');
       return '<div class="modal-back" data-act="modal-back"><div class="modal" data-stop="1">' +
         '<h2>📖 ' + esc(rec.questTitle) + '</h2>' +
@@ -575,15 +902,69 @@
   }
 
   /* ---------- 탐험 화면 ---------- */
+  function expLogClass(l) {
+    var c = 'lg k-' + (l.kind || 'story');
+    var tx = l.text || '';
+    if (tx.indexOf('치명타') >= 0) c += ' k-crit';
+    if (tx.indexOf('💀') >= 0 || tx.indexOf('쓰러졌다') >= 0) c += ' k-down';
+    if (tx.indexOf('물리 면역') >= 0) c += ' k-immune';
+    if (/\(\+\d+ HP\)|아물었다/.test(tx)) c += ' k-heal';
+    return c;
+  }
+
+  function stageParticles(theme, t) {
+    var foggy = theme === 'swamp' || theme === 'forest' || theme === 'tomb';
+    var out = '<div class="stage-particles">';
+    for (var i = 0; i < 10; i++) {
+      var left = (i * 37 + 11) % 100;
+      var durMs = 5000 + ((i * 7919) % 5000);
+      var dx = ((i * 13) % 31) - 15;
+      var isFog = foggy && i % 3 === 0;
+      var cls = isFog ? 'fog' : (i % 3 === 0 ? 'dust' : '');
+      var extra = isFog ? '' : (';width:' + (2 + (i % 3)) + 'px;height:' + (2 + (i % 3)) + 'px');
+      var delay = -Math.floor((Math.abs(t) + i * 977) % durMs);
+      out += '<i class="' + cls + '" style="left:' + left + '%;animation-duration:' + durMs + 'ms;animation-delay:' + delay + 'ms;--dx:' + dx + 'px' + extra + '"></i>';
+    }
+    return out + '</div>';
+  }
+
+  /* 선택지의 성공 확률·보정치를 한눈에 보여 주기 위한 계산 (엔진의 computeCheck 와 같은 규칙) */
+  function optionOdds(exp, pend, o) {
+    if (o.stat === 'none' || !o.dc) return null;
+    var s = st(), e = eng();
+    if (!e || !e.computeCheck) return null;
+    var eventId = pend.kind === 'event' ? pend.eventId : null;
+    var optDef = { stat: o.stat, tags: o.tags || [], dc: o.dc, access: o.access || null };
+    var m = null;
+    if (App.ui.assign) exp.members.forEach(function (x) { if (x.id === App.ui.assign && !x.down) m = x; });
+    if (!m) { try { m = e.bestMemberFor(s, exp, optDef, eventId); } catch (err) { m = null; } }
+    if (!m) exp.members.forEach(function (x) { if (!m && !x.down) m = x; });
+    if (!m) return null;
+    var chk;
+    try { chk = e.computeCheck(s, exp, m, optDef, eventId); } catch (err) { return null; }
+    if (chk.auto) return { text: '확정 성공', cls: 'tag', great: false, member: m.name, mod: 0 };
+    if (chk.refused) return { text: '의심병 거부 위험', cls: 'low', great: false, member: m.name, mod: 0 };
+    var p = Math.max(0.05, Math.min(0.95, (21 - (o.dc - chk.mod)) / 20));
+    var pg = Math.max(0.05, Math.min(0.95, (21 - (o.dc + 6 - chk.mod)) / 20));
+    var cls = p >= 0.7 ? '' : p >= 0.4 ? 'mid' : 'low';
+    return { text: '성공 ' + Math.round(p * 100) + '%', cls: cls, great: true, greatP: Math.round(pg * 100), member: m.name, mod: chk.mod };
+  }
+
   function renderExpedition() {
     var s = st(), e = eng(), ui = App.ui, exp = s.expedition, t = now();
     if (!exp) return '';
     var dungeon = DATA.dungeonMap[exp.dungeonId];
+    var theme = dungeon ? dungeon.theme : 'field';
+    var bgKey = themeBg(theme);
+    var bgUrl = art(bgKey);
     var h = '<div class="exp">';
     // ① 상단
     h += '<div class="exp-top"><div class="grow"><div class="et-title">' + esc(exp.quest.title) + '</div>' +
       '<div class="et-goal">🎯 ' + esc(exp.objective.label) + ' ' + Math.min(exp.objective.count, exp.objective.progress) + '/' + exp.objective.count + (exp.objective.done ? ' <b style="color:#8fe08f">✔ 달성!</b>' : '') + ' · 📍 ' + esc(dungeon.name) + '</div></div>' +
-      '<div class="right"><div class="et-gold">💰 ' + fmt(exp.loot.gold) + 'G</div>' +
+      '<div class="right" style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;justify-content:flex-end">' +
+      '<div class="et-gold">💰 ' + fmt(exp.loot.gold) + 'G</div>' +
+      '<button class="btn small ' + (speed() === 2 ? 'green' : 'gray') + ' speed-btn' + (speed() === 2 ? ' on' : '') + '" data-act="speed" title="전투·이동 속도 1x/2x">⏩ ' + speed() + 'x</button>' +
+      soundToggleButtons() +
       '<button class="btn small ' + (exp.objective.done ? 'green' : 'gray') + '" data-act="return-home">' + (exp.objective.done ? '🏳️ 귀환 (100%)' : '🏳️ 중도 귀환 (65%)') + '</button></div></div>';
 
     // 로그
@@ -595,11 +976,11 @@
       '<button class="' + (ui.logFilter === 'novel' ? 'on' : '') + '" data-act="exp-log" data-id="novel">탐사 연대기</button>' +
       '<button class="' + (ui.logFilter === 'highlight' ? 'on' : '') + '" data-act="exp-log" data-id="highlight">하이라이트</button></div>' +
       '<div class="exp-log" id="exp-log">' + entries.map(function (l) {
-        return '<div class="lg k-' + l.kind + '"><span class="tm">' + fmtClock(l.t - exp.startedAt) + '</span>' + esc(l.text) + (l.auto ? '<span class="auto">[방치]</span>' : '') + '</div>';
+        return '<div class="' + expLogClass(l) + '"><span class="tm">' + fmtClock(l.t - exp.startedAt) + '</span>' + esc(l.text) + (l.auto ? '<span class="auto">[방치]</span>' : '') + '</div>';
       }).join('') + '</div></div>';
 
     // ② 중앙 무대
-    h += '<div class="exp-stage">';
+    h += '<div class="exp-stage has-bg" style="background-image:linear-gradient(180deg, rgba(12,7,4,.5), rgba(12,7,4,.26) 50%, rgba(12,7,4,.72)), url(' + bgUrl + ');background-size:cover;background-position:center 62%">';
     if (exp.phase === 'battle' && exp.battle) {
       h += '<div class="stage-battle">' + exp.battle.enemies.map(function (en) {
         var redPct = Math.round((1 - en.hp / en.maxHp) * 100);
@@ -607,13 +988,19 @@
         var fled = en.fled || en.vanish;
         var tag = en.kind === 'boss' ? '<span class="ec-tag boss">BOSS</span>' : en.kind === 'strong' || en.kind === 'elite' ? '<span class="ec-tag">강적</span>' : '';
         if (en.wraith) tag += '<span class="ec-tag wraith" style="left:auto;right:3px">👻 물리면역</span>';
-        return '<div class="enemy-card' + (dead ? ' dead' : '') + (fled ? ' fled' : '') + (en.justHit ? ' hit' : '') + '">' +
-          '<div class="ec-art"><img src="' + art(en.art) + '" alt=""><div class="ec-red" style="height:' + (dead ? 100 : redPct) + '%"></div>' + tag + '</div>' +
+        var key = fxKey('e', en.uid);
+        var cls = 'enemy-card' + (dead ? ' dead' : '') + (fled ? ' fled' : '') +
+          fxHas(key, 'shake', t) + fxHas(key, 'lunge', t) + fxHas(key, 'flash', t);
+        var imgSrc = art(en.art);
+        return '<div class="' + cls + '" data-uid="' + esc(en.uid) + '">' +
+          '<div class="ec-art"><img class="ec-base" src="' + imgSrc + '" alt="">' +
+          (dead ? '<img class="ec-half top" src="' + imgSrc + '" alt=""><img class="ec-half bot" src="' + imgSrc + '" alt=""><div class="slash-beam"></div>' : '') +
+          '<div class="ec-red" style="height:' + (dead ? 100 : redPct) + '%"></div>' + tag + '</div>' +
           '<div class="ec-name">' + esc(en.label || en.name) + (en.summoned ? ' 🦴' : '') + '</div>' +
           '<div class="ec-hp"><i style="width:' + Math.round(en.hp / en.maxHp * 100) + '%"></i></div></div>';
       }).join('') + '</div>';
     } else {
-      // 이동 컷신
+      // 이동 컷신 — 새 던전 배경 패럴랙스 + 먼지/불씨/안개 파티클
       var node = exp.nodes[exp.idx];
       var progress = 0, remain = 0, caption = '';
       if (exp.phase === 'move' && node) {
@@ -622,11 +1009,15 @@
         progress = Math.max(0, Math.min(100, Math.round((1 - remain / dur) * 100)));
         caption = node.text;
       } else if (exp.phase === 'choice' && exp.pending) {
-        caption = '【' + exp.pending.title + '】 ' + (exp.pending.desc || '');
+        caption = '【' + (exp.pending.title || '') + '】 ' + (exp.pending.desc || '');
       }
-      h += '<div class="stage-travel"><div class="stage-caption">' + esc(caption) + '</div>' +
+      h += '<div class="stage-travel" style="--stage-bg:url(' + bgUrl + ')">' +
+        '<div class="stage-bg"><div class="bg-far" style="animation-delay:-' + Math.floor(Math.abs(t) % 30000) + 'ms"></div>' +
+        '<div class="bg-near" style="animation-delay:-' + Math.floor(Math.abs(t) % 14000) + 'ms"></div></div>' +
+        '<div class="stage-veil"></div>' + stageParticles(theme, t) +
+        '<div class="stage-caption">' + esc(caption) + '</div>' +
         '<div class="stage-silhouette left">🚶</div><div class="stage-silhouette right">🎒</div>' +
-        '<div class="stage-ground"></div>' +
+        '<div class="stage-ground" style="animation-delay:-' + Math.floor(Math.abs(t) % 1200) + 'ms"></div>' +
         '<div class="stage-progress-label">' + (exp.phase === 'move' ? '이동 중… ' + Math.ceil(remain / 1000) + '초' : '잠시 멈춤') + '</div>' +
         '<div class="stage-progress"><i style="width:' + progress + '%"></i></div></div>';
     }
@@ -640,11 +1031,15 @@
       var dropPx = m.down ? 64 : Math.round((1 - ratio) * 30);
       var hpCls = ratio > 0.55 ? '' : ratio > 0.28 ? 'mid' : 'low';
       var prev = ui.hpPrev[m.id];
+      var pDown = ui.downPrev[m.id];
       var hitCls = (prev !== undefined && m.hp < prev && !m.down) ? ' hit' : '';
-      ui.hpPrev[m.id] = m.hp;
+      if (pDown && !m.down) setFx(fxKey('p', m.id), 'revive', 'revive', 950);
+      ui.hpPrev[m.id] = m.hp; ui.downPrev[m.id] = !!m.down;
       var isSel = ui.assign === m.id;
       var bubble = (m.bubble && m.bubble.until > t) ? '<div class="p-bubble">' + esc(m.bubble.text) + '</div>' : '';
-      h += '<div class="p-card' + (m.down ? ' down' : '') + (selectable && !m.down ? ' selectable' : '') + (isSel ? ' selected' : '') + hitCls + '" style="transform:translateY(' + dropPx + 'px)" data-act="' + (selectable && !m.down ? 'select-member' : '') + '" data-id="' + m.id + '">' +
+      var key = fxKey('p', m.id);
+      var fxCls = fxHas(key, 'lunge', t) + fxHas(key, 'flash', t) + fxHas(key, 'revive', t);
+      h += '<div class="p-card' + (m.down ? ' down' : '') + (selectable && !m.down ? ' selectable' : '') + (isSel ? ' selected' : '') + hitCls + fxCls + '" style="transform:translateY(' + dropPx + 'px)" data-act="' + (selectable && !m.down ? 'select-member' : '') + '" data-id="' + m.id + '">' +
         bubble +
         (s.leaderId === m.id ? '<div class="pc-leader">👑</div>' : '') +
         '<div class="pc-inner"><div class="pc-art"><img src="' + art(m.art) + '" alt=""></div>' +
@@ -668,7 +1063,16 @@
         if (o.stat !== 'none') {
           sub = 'DC ' + o.dc + ' · ' + (o.available ? esc(o.accessText || '전용 장신구로 확정 성공') : 'd20 + 스탯·직종·기질 보정');
         }
-        h += '<button class="opt-btn' + (o.available ? ' access' : '') + '" data-act="choose-opt" data-id="' + o.id + '">' + esc(o.label) + (sub ? '<span class="opt-sub">' + sub + '</span>' : '') + '</button>';
+        var odds = optionOdds(exp, pend, o);
+        var row = '';
+        if (odds) {
+          row += '<span class="opt-odds ' + odds.cls + '">🎯 ' + esc(odds.text) + '</span>';
+          if (odds.great) row += '<span class="opt-odds great">✨ 대성공 ' + odds.greatP + '%</span>';
+          if (odds.member) row += '<span class="opt-odds tag">' + esc(odds.member) + ' 보정 ' + (odds.mod >= 0 ? '+' : '') + odds.mod + '</span>';
+        }
+        var riskCls = odds ? (odds.cls === '' ? ' risk-low' : odds.cls === 'low' ? ' risk-high' : ' risk-mid') : '';
+        h += '<button class="opt-btn' + (o.available ? ' access' : '') + riskCls + '" data-act="choose-opt" data-id="' + o.id + '">' + esc(o.label) +
+          (sub || row ? '<span class="opt-row">' + (sub ? '<span class="opt-sub">' + sub + '</span>' : '') + row + '</span>' : '') + '</button>';
       });
       h += renderRoll(exp.lastRoll);
     } else if (exp.phase === 'battle' && exp.battle) {
@@ -721,21 +1125,22 @@
         ui.screen = 'hub'; ui.tab = 'tavern'; ui.lastHubRender = 0;
         checkResultPopup();
         save(); render(); break;
-      case 'tab': ui.tab = id; ui.confirmReset = false; render(); break;
+      case 'tab': ui.tab = id; ui.confirmReset = false; ui.tabAnimUntil = now() + 260; sfx('tab'); render(); break;
       case 'subt': ui.shopTab = id; render(); break;
-      case 'back-to-exp': if (s.expedition) { ui.screen = 'expedition'; render(); } break;
+      case 'back-to-exp': if (s.expedition) { ui.screen = 'expedition'; scanFx(); render(); } break;
       case 'accept-quest':
         res = e.acceptQuest(s, id, t);
-        if (res.ok) { ui.screen = 'expedition'; ui.logFilter = 'live'; ui.assign = null; ui.hpPrev = {}; save(); render(); }
+        if (res.ok) { ui.screen = 'expedition'; ui.logFilter = 'live'; ui.assign = null; ui.hpPrev = {}; ui.downPrev = {}; ui.logExpRef = null; resetFx(); sfx('click'); scanFx(); save(); render(); }
         else toast(res.msg);
         break;
       case 'accept-promo':
         res = e.acceptPromotion(s, id, el.getAttribute('data-route'), t);
-        if (res.ok) { ui.screen = 'expedition'; ui.logFilter = 'live'; ui.assign = null; ui.hpPrev = {}; save(); render(); }
+        if (res.ok) { ui.screen = 'expedition'; ui.logFilter = 'live'; ui.assign = null; ui.hpPrev = {}; ui.downPrev = {}; ui.logExpRef = null; resetFx(); sfx('click'); scanFx(); save(); render(); }
         else toast(res.msg);
         break;
       case 'hire':
         res = e.hire(s, id, t);
+        sfx(res.ok ? 'coin' : 'click');
         toast(res.msg); save(); render(); break;
       case 'recruit-refresh':
         res = e.refreshRecruit(s, t);
@@ -749,19 +1154,37 @@
       case 'open-records': ui.modal = 'records'; render(); break;
       case 'open-record': ui.modal = 'record'; ui.recordId = id; ui.recordFilter = 'novel'; render(); break;
       case 'record-filter': ui.recordFilter = id; render(); break;
-      case 'close-modal': ui.modal = null; ui.recordId = null; render(); break;
+      case 'close-modal': ui.modal = null; ui.recordId = null; sfx('click'); render(); break;
+      case 'toggle-bgm':
+        try { var aB = au(); if (aB && aB.toggleBgm) aB.toggleBgm(); } catch (e) { }
+        render(); break;
+      case 'toggle-sfx':
+        try {
+          var aS = au();
+          if (aS && aS.toggleSfx) {
+            if (aS.isSfxOn && aS.isSfxOn()) { aS.sfx('click'); aS.toggleSfx(); }
+            else { aS.toggleSfx(); if (aS.unlock) aS.unlock(); aS.sfx('click'); }
+          }
+        } catch (e) { }
+        render(); break;
+      case 'speed':
+        App.settings.speed = speed() === 2 ? 1 : 2;
+        saveSpeed(); sfx('tab'); toast('탐험·전투 속도 ' + speed() + 'x'); render(); break;
       case 'close-result':
         if (s.lastResult) ui.seenResult = s.lastResult.recordId;
         s.lastResult = null;
         ui.resultOpen = false; ui.screen = 'hub'; ui.tab = 'tavern'; save(); render(); break;
       case 'shop-buy':
-        res = e.buy(s, id, t); toast(res.msg); save(); render(); break;
+        res = e.buy(s, id, t); sfx(res.ok ? 'coin' : 'click'); toast(res.msg); save(); render(); break;
       case 'sell-gear':
-        res = e.sellGear(s, id); toast(res.msg); save(); render(); break;
+        res = e.sellGear(s, id); sfx('coin'); toast(res.msg); save(); render(); break;
       case 'sell-bag':
-        res = e.sellBagItem(s, id, 1); toast(res.msg); save(); render(); break;
+        res = e.sellBagItem(s, id, 1); sfx('coin'); toast(res.msg); save(); render(); break;
       case 'craft':
-        res = e.craft(s, id); toast(res.msg); save(); render(); break;
+        res = e.craft(s, id);
+        if (res.ok && res.great) { showCutin('✨ 대성공!', res.msg, 'great', 1500); sfx('craftGreat'); vibrate([30, 30, 60]); }
+        else sfx(res.ok ? 'coin' : 'click');
+        toast(res.msg); save(); render(); break;
       case 'disassemble':
         res = e.disassemble(s, id); toast(res.msg); save(); render(); break;
       case 'upgrade-backpack':
@@ -771,24 +1194,33 @@
         if (!res.ok) toast(res.msg || '옮기지 못했습니다.'); save(); render(); break;
       case 'return-home':
         res = e.returnHome(s, t);
-        if (res.ok) { ui.screen = 'hub'; ui.tab = 'tavern'; ui.assign = null; ui.hpPrev = {}; ui.modal = null; ui.resultOpen = !!s.lastResult; save(); render(); }
+        if (res.ok) { ui.screen = 'hub'; ui.tab = 'tavern'; ui.assign = null; ui.hpPrev = {}; ui.downPrev = {}; ui.modal = null; ui.resultOpen = !!s.lastResult; clearDice(); resetFx(); sfx('tab'); save(); render(); }
         break;
       case 'escape':
         res = e.escapeAttempt(s, false, t);
-        if (!res.ok) toast(res.msg || '도주할 수 없습니다.');
+        if (!res.ok) toast(res.msg || '도주할 수 없습니다.'); else sfx('dice');
+        if (!s.expedition) { clearDice(); resetFx(); }
+        scanFx();
         if (!s.expedition) checkResultPopup();
         save(); render(); break;
       case 'smoke':
         res = e.escapeAttempt(s, true, t);
-        if (!res.ok) toast(res.msg || '연막탄이 없습니다.');
+        if (!res.ok) toast(res.msg || '연막탄이 없습니다.'); else sfx('dodge');
+        if (!s.expedition) { clearDice(); resetFx(); }
+        scanFx();
         if (!s.expedition) checkResultPopup();
         save(); render(); break;
       case 'choose-opt':
         res = e.choose(s, id, ui.assign, t);
         if (!res.ok) toast(res.msg || '선택할 수 없습니다.');
-        ui.assign = null; if (!s.expedition) checkResultPopup(); save(); render(); break;
+        if (res.ok && res.roll) showDiceRoll(res.roll);
+        else if (res.ok) sfx('click');
+        if (!s.expedition) { clearDice(); resetFx(); }
+        ui.assign = null; scanFx();
+        if (!s.expedition) checkResultPopup();
+        save(); render(); break;
       case 'select-member':
-        ui.assign = (ui.assign === id) ? null : id; render(); break;
+        ui.assign = (ui.assign === id) ? null : id; sfx('tab'); render(); break;
       case 'exp-log':
         ui.logFilter = id; render(); break;
       case 'reset-save':
@@ -817,6 +1249,7 @@
 
   function bindEvents() {
     document.addEventListener('click', function (ev) {
+      try { var a = au(); if (a && a.unlock) a.unlock(); } catch (e) { }
       var tgt = ev.target;
       var el = tgt && tgt.closest ? tgt.closest('[data-act]') : null;
       var stop = tgt && tgt.closest ? tgt.closest('[data-stop]') : null;
@@ -840,6 +1273,20 @@
   App.handleClick = function (act, id) { handleClick(act, id, { getAttribute: function (n) { return n === 'data-route' ? (window.__LPF_ROUTE || '') : (n === 'data-member' ? (window.__LPF_MEMBER || '') : ''); } }); };
   App.toast = toast;
   App.save = save;
+  App.now = now;
+  App.speed = speed;
+  App.showCutin = showCutin;
+  App.showDiceRoll = showDiceRoll;
+  App.scanFx = scanFx;
+
+  // Android 앱이 백그라운드로 갈 때(onPause)/돌아올 때(onResume) 부르는 훅
+  window.__lpfLifecycle = function (kind) {
+    try {
+      var a = au(); if (!a) return;
+      if (kind === 'pause') { if (a.pauseAll) a.pauseAll(); clearDice(); }
+      else { if (a.resumeAll) a.resumeAll(); }
+    } catch (e) { }
+  };
 
   if (typeof window !== 'undefined' && !window.__LPF_NO_AUTOSTART) {
     var start = function () { bindEvents(); init(); };

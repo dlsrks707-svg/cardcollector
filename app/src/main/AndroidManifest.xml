@@ -2,9 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!--
-      인터넷 권한이 없습니다. 게임 화면과 일러스트는 모두 APK 안 assets 에서 로드되고,
+      인터넷 권한이 없습니다. 게임 화면과 일러스트·사운드는 모두 APK 안 assets 에서 로드되고,
       진행 상황은 기기 안 localStorage 에만 저장됩니다.
+      VIBRATE 권한은 치명타·보스 등장·대성공 순간의 짧은 진동(햅틱)에만 사용합니다.
     -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <application
         android:allowBackup="true"

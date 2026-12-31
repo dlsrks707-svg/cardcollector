@@ -1,14 +1,15 @@
-# 🎮 리틀 포켓 판타지 (Little Pocket Fantasy) v1.0.0
+# 🎮 리틀 포켓 판타지 (Little Pocket Fantasy) v1.1.0
 
 **AFK 방치형 × 캐릭터 카드 × 라이트 TRPG** — 작은 가죽 주머니 하나로 떠나는 모험.
 잡몹과 길 탐색은 파티가 자동으로 밀고 가고, **돌발 사건 · 미믹 · 보스전**에서만 담당 파티원을 지정해 **선택지 + d20 주사위**로 개입하는 안드로이드 게임입니다.
 
 - 기획서: `docs/AFK_TRPG_기획서_v2.2.md` (v2.1 + 2026-12-29 밤~30 확정 사항 + 앱 이름)
-- 패키지: `com.dlsrks707.littlepocketfantasy` · versionCode 1 / versionName 1.0.0
-- SDK: compileSdk 34 / minSdk 24 / targetSdk 34 · **권한 없음 · 완전 오프라인** · 진행 상황은 기기 안 `localStorage` 저장
-- APK: `apk/little-pocket-fantasy-v1.0.0.apk` (GitHub Release `v1.0.0` 에셋과 동일 파일)
+- 패키지: `com.dlsrks707.littlepocketfantasy` · versionCode 2 / versionName 1.1.0
+- SDK: compileSdk 34 / minSdk 24 / targetSdk 34 · **인터넷 권한 없음 · 완전 오프라인**(진동 VIBRATE 만 햅틱용) · 진행 상황은 기기 안 `localStorage` 저장
+- APK: `apk/little-pocket-fantasy-v1.1.0.apk` (GitHub Release `v1.1.0` 에셋과 동일 파일) · 이전 버전 `apk/little-pocket-fantasy-v1.0.0.apk`
 - 저장소: https://github.com/dlsrks707-svg/cardcollector (기존 '시작의 선술집' 내용을 모두 지우고 이 프로젝트로 교체)
-- 릴리스: https://github.com/dlsrks707-svg/cardcollector/releases/tag/v1.0.0
+- 릴리스: https://github.com/dlsrks707-svg/cardcollector/releases/tag/v1.1.0 (이전: v1.0.0)
+- 릴리스 노트: `RELEASE_NOTES_v1.1.0.md`
 
 ## 1. 게임 흐름
 
@@ -43,8 +44,11 @@
 - **AFK 방치**: 앱을 꺼 둔 시간만큼 `advance()`가 자동 진행, `[방치]` 표시 모험 일지 저장, 최근 20건 '지난 원정 기록' 열람(소설 모드/하이라이트)
 - **저장**: `localStorage` (`lpf.save.v1`), 저장 초기화 2단계 확인
 
-### 화면 (`app.js` + `style.css`)
-- 서양 카툰풍 UI(굵은 외곽선 · 셀 셰이딩) — 기존 '시작의 선술집' WebP 일러스트 83종을 직종·몬스터·타이틀에 배치
+### 화면 (`app.js` + `style.css` + `audio.js`) — v1.1.0 리뉴얼
+- 서양 카툰풍 UI(굵은 외곽선 · 셀 셰이딩). 기존 '시작의 선술집' WebP 83종은 **전부 삭제**, 이번에 `images` 로 새로 만든 전용 일러스트 **75장**(직종 30 · 몬스터/보스/기믹 34 · 배경 11)만 사용
+- v1.1.0 연출: 돌진·흔들림·히트 플래시, 데미지 숫자 팝업(일반/치명타/회복/막기/IMMUNE/속성), 사선 베기, 두 조각 대각선 절단+빛 줄기, 이동 패럴랙스 배경+파티클, d20 주사위 회전→"탁!" 연출, 보스/미믹/증원/암상인/강적 컷인 배너, 선택지 성공·대성공 확률 배지, 1x/2x 속도 토글
+- 사운드: Web Audio 프로시저럴 효과음 20종 + `music` 생성 BGM 2곡(`assets/audio/bgm_tavern.mp3`·`bgm_dungeon.mp3`, 56kbps 모노 약 350KB), BGM/효과음 ON/OFF 토글(상태 저장), onPause 일시정지/onResume 재개
+- 햅틱: 치명타·보스 등장·미믹 기습·대성공·증원에 짧은 진동(`LPFNative.vibrate` 브리지, `navigator.vibrate` 대체)
 - 인트로 → 타이틀("터치하여 시작!") → 허브 4탭 → 탐험 화면 → 결과/기록 모달
 
 ## 3. 솔직히 적는 미구현 · 간소화 부분
@@ -52,8 +56,9 @@
 - 기질 81종은 전부 데이터에 있고 주요 기질(의심병·겁쟁이·날카로운 애꾸눈·행운아·튼튼한 체격·민감한 청각·빠른 회복·고대어 숙달·노련한 정찰 등)은 전투·판정·골드·도주에 직접 작동하지만, 일부 기질(변덕쟁이·불면증·결벽증·미신 맹신 등)은 설명과 태그 보정 수준으로만 반영되어 개별 전용 연출은 없습니다.
 - 직종 45종의 고유 스탯 배분은 14개 아키타입으로 묶어 적용했고, 직종 전용 스킬은 태그·스탯 보정과 서술로 표현했습니다(광전사 체력 비례 공격↑ 등 일부만 직접 구현).
 - 돌발 사건 템플릿 16종을 던전별로 재사용하며, 던전 9곳의 구간 시간(14~42초)은 앱 플레이 감각을 위해 기획서 초안(10분~3시간)보다 짧게 잡았습니다.
-- 카드 일러스트는 신규 생성 없이 기존 카툰풍 자산을 재배치했습니다.
-- 효과음 · 배경 음악은 없습니다.
+- v1.1.0에서 카드 일러스트는 전부 새로 생성했습니다(구 자산 0장). 다만 직종 45종을 새 일러스트 30장으로 계열별 공유합니다(예: 검객·용병·모험가 = 같은 검사 일러스트).
+- "부활 시 빛 연출"은 부활 기믹이 없어, 다운된 파티원이 다시 일어나는 회복 상황의 빛 연출로만 구현했습니다.
+- 배경 패럴랙스는 이동 컷신에만 적용(전투 무대는 고정 배경)하고, 헤드리스 브라우저가 없어 실제 픽셀 스크린샷 검증은 jsdom 검증으로 대신했습니다.
 
 ## 4. 빌드 · 테스트
 
@@ -62,15 +67,16 @@
 ```bash
 # 엔진 테스트 (Node.js)
 node tests/engine.test.js   # 46건
-# 화면 테스트 (jsdom)
-node tests/ui.test.js       # 16건
+# 화면 테스트 (jsdom) + v1.1.0 리뉴얼 테스트
+node tests/ui.test.js        # 16건
+node tests/v11.test.js       # 13건 (일러스트 매핑 · 사운드 · 연출 · 속도)
 # APK 빌드 + lint
 ./gradlew lintDebug assembleDebug
 # (선택) Robolectric 액티비티 기동 테스트
 ./gradlew testDebugUnitTest
 ```
 
-- 빌드 산출물: `app/build/outputs/apk/debug/app-debug.apk` (디버그 키 서명, 약 5.1MB)
+- 빌드 산출물: `app/build/outputs/apk/debug/app-debug.apk` (디버그 키 서명, 약 8.0MB)
 - 연결된 GitHub App 에 workflows 권한이 없어 GitHub Actions 대신 로컬 빌드 후 Release 에셋으로 업로드합니다.
 
 ## 5. 폴더 구조
@@ -80,12 +86,13 @@ little-pocket-fantasy/
 ├─ app/src/main/
 │  ├─ java/com/dlsrks707/littlepocketfantasy/MainActivity.kt   # WebView 액티비티 (오류 시 안내 화면)
 │  ├─ assets/
-│  │  ├─ index.html · css/style.css · js/{data,engine,app}.js
-│  │  └─ art/*.webp                                            # 카툰풍 일러스트 83종
+│  │  ├─ index.html · css/style.css · js/{data,engine,app,audio}.js
+│  │  ├─ art/*.webp                                            # v1.1.0 새 일러스트 75장 (j_* 직종 · m_* 몬스터 · bg_* 배경)
+│  │  └─ audio/{bgm_tavern,bgm_dungeon}.mp3                    # BGM 2곡 (56kbps 모노 약 350KB)
 │  └─ res/values/{strings,themes,colors}.xml · drawable/ic_launcher.xml
 ├─ app/src/test/…/MainActivityLaunchTest.kt                    # Robolectric
-├─ tests/{engine.test.js, ui.test.js}
+├─ tests/{engine.test.js, ui.test.js, v11.test.js}
 ├─ docs/AFK_TRPG_기획서_v2.2.md
-├─ apk/little-pocket-fantasy-v1.0.0.apk
-└─ RELEASE_NOTES_v1.0.0.md
+├─ apk/{little-pocket-fantasy-v1.0.0.apk, little-pocket-fantasy-v1.1.0.apk}
+├─ RELEASE_NOTES_v1.0.0.md · RELEASE_NOTES_v1.1.0.md
 ```

@@ -6,12 +6,15 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.webkit.ConsoleMessage
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -175,6 +178,13 @@ class MainActivity : Activity() {
             }
         } catch (t: Throwable) {
             Log.w(TAG, "WebChromeClient failed", t)
+        }
+
+        // v1.1.0: 치명타 · 보스 등장 · 대성공 순간의 짧은 햅틱 진동 브리지 (window.LPFNative.vibrate(ms))
+        try {
+            web.addJavascriptInterface(HapticsBridge(), "LPFNative")
+        } catch (t: Throwable) {
+            Log.w(TAG, "haptics bridge failed", t)
         }
 
         web.webViewClient = object : WebViewClient() {
@@ -463,6 +473,14 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         try {
+            webView?.evaluateJavascript(
+                "window.__lpfLifecycle&&window.__lpfLifecycle('pause');",
+                null
+            )
+        } catch (t: Throwable) {
+            Log.w(TAG, "lifecycle pause hook failed", t)
+        }
+        try {
             webView?.onPause()
         } catch (t: Throwable) {
             Log.w(TAG, "webView.onPause failed", t)
@@ -477,7 +495,34 @@ class MainActivity : Activity() {
         } catch (t: Throwable) {
             Log.w(TAG, "webView.onResume failed", t)
         }
+        try {
+            webView?.evaluateJavascript(
+                "window.__lpfLifecycle&&window.__lpfLifecycle('resume');",
+                null
+            )
+        } catch (t: Throwable) {
+            Log.w(TAG, "lifecycle resume hook failed", t)
+        }
         applyImmersiveMode()
+    }
+
+    /** WebView 에서 부르는 짧은 진동(햅틱) 브리지. */
+    private inner class HapticsBridge {
+        @JavascriptInterface
+        fun vibrate(millis: Long) {
+            try {
+                val ms = millis.coerceIn(10L, 400L)
+                val v: Vibrator = getSystemService(Vibrator::class.java) ?: return
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
+                } else {
+                    @Suppress("DEPRECATION")
+                    v.vibrate(ms)
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "haptics vibrate failed", t)
+            }
+        }
     }
 
     override fun onDestroy() {
