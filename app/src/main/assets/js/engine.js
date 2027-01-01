@@ -41,6 +41,9 @@
     if (!DATA.quirkMap) { DATA.quirkMap = {}; DATA.quirks.forEach(function (q) { DATA.quirkMap[q.id] = q; }); }
     var JOB = DATA.jobMap, QUIRK = DATA.quirkMap, ITEM = DATA.itemMap, MON = DATA.monsterMap, DUN = DATA.dungeonMap, EV = DATA.eventMap, QST = DATA.questMap;
     var GRADES = DATA.grades;
+    var CR = DATA.crossroadMap || {};        // v1.3.0 방관자 확정 선택 갈림길
+    var RARE = DATA.rareEncounters || {};    // v1.3.0 희귀 조우 (드래곤 · 키메라 · 트롤)
+    var BYST = DATA.bystander || { signalsPerBattle: 2, signalCooldownMs: 3200, signalSuccess: 0.70, signalRounds: 2, autoWaitMs: 12000, dragonWaitMs: 15000 };
     var RECRUIT_JOBS = DATA.jobs.filter(function (j) { return j.role !== 'wanderer' && j.role !== 'advanced'; });
     var MAGIC_JOBS = ['mage', 'spellsword', 'summoner', 'runemage', 'warlock', 'necromancer', 'druid', 'shaman', 'astrologer'];
     var WEAPON_TO_COUNTER = { sword: 'sword', mace: 'mace', shield: 'shield', spear: 'spear', dagger: 'dagger', bow: 'spear', gun: 'spear', staff: 'mace' };
@@ -711,6 +714,16 @@
       evList.forEach(function (eid) { contents.push({ kind: 'event', eventId: eid }); });
       var chestCount = 1 + Math.floor(dungeon.tier / 2); // 1, 2, 2, 3
       for (var c = 0; c < chestCount; c++) contents.push({ kind: 'chest' });
+      // v1.3.0 제3자(방관자) 개입 — 갈림길 · 야영 · 비밀문 확정 선택 노드 (입문 1개, 중급 이상 2개)
+      var crCount = dungeon.tier >= 3 ? 2 : 1;
+      var crPool = shuffle(['cr_route', 'cr_camp', 'cr_secret']);
+      for (var ci = 0; ci < crCount; ci++) contents.push({ kind: 'crossroad', cid: crPool[ci % crPool.length] });
+      // v1.3.0 희귀 조우 — 보물더미 비밀방 (드래곤: 유적 심층에서 원정당 낮은 확률로 사건 노드에 추가)
+      DATA.rareEncounterList.forEach(function (rc) {
+        if (rc && rc.secretRoom && rc.dungeonId === dungeon.id && rnd() < rc.secretRoom.chance) {
+          contents.push({ kind: 'dragon', source: 'lair', mid: rc.mid });
+        }
+      });
       var hasBoss = (quest.objective.type === 'clear' || quest.objective.type === 'subdue') ? true : (rnd() < dungeon.bossChance);
       if (hasBoss) contents.push({ kind: 'boss', bossId: dungeon.boss });
       shuffle(contents);
@@ -774,6 +787,8 @@
         weaponUse: { sword: 0, mace: 0, shield: 0, spear: 0, dagger: 0 },
         luckyUsed: {},
         round: 0,
+        skipTravel: 0,
+        extraDelay: 0,
         _auto: false
       };
       exp.nodes = buildNodes(state, exp, quest, dungeon);
@@ -866,7 +881,18 @@
       var dungeon = DUN[exp.dungeonId];
       if (node.kind === 'travel') {
         exp.phase = 'move';
-        exp.nextAt = clock + node.dur;
+        var dur = node.dur || 0;
+        if (exp.skipTravel > 0) {
+          exp.skipTravel--;
+          dur = 0;
+          pushLog(exp, '🏃 강행군 — 지름길로 이동 1구간을 건너뛴다.', 'story', clock, exp._auto, false);
+        }
+        if (exp.extraDelay > 0) {
+          dur += exp.extraDelay;
+          pushLog(exp, '🔥 야영의 여운으로 출발이 조금 늦어졌다. (+' + Math.round(exp.extraDelay / 1000) + '초)', 'story', clock, exp._auto, false);
+          exp.extraDelay = 0;
+        }
+        exp.nextAt = clock + dur;
         pushLog(exp, node.text, 'story', clock, exp._auto, false);
         // 민감한 청각 힌트
         if (exp.members.some(function (m) { return !m.down && m.flags.keenhearing; }) && rnd() < 0.6) {
@@ -882,7 +908,22 @@
         return;
       }
       if (node.kind === 'combat' || node.kind === 'strong') {
+        if (tryRareEncounter(state, exp, node, clock, dungeon)) return;
         startBattle(state, exp, node, clock, {});
+        return;
+      }
+      if (node.kind === 'crossroad') {
+        exp.pending = buildCrossroadPending(state, exp, node, clock);
+        exp.pendingAt = clock;
+        exp.phase = 'choice';
+        pushLog(exp, '🧿 【' + exp.pending.title + '】 ' + exp.pending.desc, 'event', clock, exp._auto, true);
+        return;
+      }
+      if (node.kind === 'dragon') {
+        exp.pending = buildDragonPending(state, exp, node.mid || (RARE.dragon && RARE.dragon.mid) || 'm_dragon', node.source || 'ruin', clock);
+        exp.pendingAt = clock;
+        exp.phase = 'choice';
+        pushLog(exp, '☠️ ' + exp.pending.title + ' — ' + exp.pending.desc, 'boss', clock, exp._auto, true);
         return;
       }
       if (node.kind === 'event') {
@@ -924,6 +965,65 @@
           { id: 'flee', label: '도주를 시도한다', stat: 'eva', tags: ['evade'], dc: 11, available: true, accessOk: false, flee: true }
         ]
       };
+    }
+
+    /* --- v1.3.0 제3자(방관자) 확정 선택 갈림길 --- */
+    function buildCrossroadPending(state, exp, node, clock) {
+      var cr = CR[node.cid] || DATA.crossroads[0];
+      var wait = BYST.autoWaitMs || 12000;
+      var opts = cr.options.map(function (o) {
+        return { id: o.id, label: o.label, stat: 'none', tags: (o.tags || []).slice(), dc: 0, available: true, auto: !!o.auto, desc: o.desc || '' };
+      });
+      return { kind: 'crossroad', cid: cr.id, icon: cr.icon || '🧿', title: cr.icon + ' ' + cr.title, desc: cr.desc, options: opts, autoAt: clock + wait, autoWait: wait };
+    }
+
+    /* --- v1.3.0 희귀 조우: 고대 드래곤 (전투 / 공물 / 도주) --- */
+    function dragonTributeCost(exp) {
+      var rc = RARE.dragon || { tributeGold: 120 };
+      var paidGold = Math.min(exp.loot.gold || 0, rc.tributeGold || 120);
+      var item = (exp.loot.items && exp.loot.items.length) ? exp.loot.items[0] : null;
+      return { gold: paidGold, item: item, full: paidGold >= (rc.tributeGold || 120) };
+    }
+    function buildDragonPending(state, exp, mid, source, clock) {
+      var bm = MON[mid] || MON.m_dragon;
+      var rule = DATA.dragonRule || { fightDc: 12, tributeDc: 10, fleeDc: 11 };
+      var rc = RARE.dragon || { tributeGold: 120 };
+      var wait = BYST.dragonWaitMs || 15000;
+      var title = source === 'lair' ? '보물더미 비밀방 — ' + bm.name : '재해급 조우 — ' + bm.name;
+      var desc = source === 'lair'
+        ? '무너진 벽 뒤, 금화와 보석이 산처럼 쌓인 비밀방. 그 위에 ' + bm.name + '이(가) 몸을 감고 누워 이쪽을 노려본다. 보물에 대한 집착이 눈빛에 가득하다.'
+        : '무너진 제단 아래 금화 더미 위에 ' + bm.name + '이(가) 몸을 말고 있다. 발소리에 눈을 번뜩이며 고개를 든다.';
+      return {
+        kind: 'dragon', mid: mid, art: bm.art, source: source, title: title, desc: desc,
+        autoAt: clock + wait, autoWait: wait,
+        options: [
+          { id: 'fight', label: '⚔️ 전투 — 정면에서 맞선다', stat: 'morale', tags: ['fight', 'duel'], dc: rule.fightDc, available: true, desc: 'd20 판정 성공 시 선제 이점' },
+          { id: 'tribute', label: '💰 공물을 바친다 (골드 ' + (rc.tributeGold || 120) + 'G + 전리품 1개)', stat: 'charm', tags: ['negotiate', 'merchant'], dc: rule.tributeDc, available: true, desc: 'd20 판정 성공 시 전투 없이 통과 · 대성공 시 전설 재료' },
+          { id: 'flee', label: '🏃 도주한다', stat: 'eva', tags: ['evade', 'scout'], dc: rule.fleeDc, available: true, desc: 'd20 판정 실패 시 화염 브레스 + 전투' }
+        ]
+      };
+    }
+    function tryRareEncounter(state, exp, node, clock, dungeon) {
+      var list = DATA.rareEncounterList || [];
+      for (var i = 0; i < list.length; i++) {
+        var rc = list[i];
+        if (!rc || rc.dungeonId !== dungeon.id || !rc.chance) continue;
+        if (rc.id === 'dragon') {
+          if (rnd() < rc.chance) {
+            exp.pending = buildDragonPending(state, exp, rc.mid, 'ruin', clock);
+            exp.pendingAt = clock;
+            exp.phase = 'choice';
+            pushLog(exp, '☠️ 재해급 조우! 【' + rc.name + '】이(가) 앞길을 막았다. (희귀 조우 ' + (rc.chance * 100).toFixed(1) + '%)', 'boss', clock, exp._auto, true);
+            return true;
+          }
+        } else if (rnd() < rc.chance) {
+          var bm = MON[rc.mid];
+          pushLog(exp, '⚠️ 희귀 조우! 【' + bm.name + '】이(가) 모습을 드러냈다. (' + rc.rank + ' · ' + (rc.chance * 100).toFixed(0) + '%)', 'boss', clock, exp._auto, true);
+          startBattle(state, exp, { kind: 'strong', mid: rc.mid }, clock, { rare: rc.id, solo: true });
+          return true;
+        }
+      }
+      return false;
     }
 
     function enterChestNode(state, exp, node, clock, dungeon) {
@@ -1094,7 +1194,7 @@
       var rt = memberId ? exp.members.filter(function (m) { return m.id === memberId; })[0] : null;
       if (!rt) rt = bestMemberFor(state, exp, opt, pending.kind === 'event' ? pending.eventId : null);
       if (!rt) return { ok: false, msg: '파티원이 없습니다.' };
-      if (rt.down && pending.kind !== 'mimic') { /* 다운된 파티원은 지정 불가 */ return { ok: false, msg: '쓰러진 파티원은 나설 수 없습니다.' }; }
+      if (rt.down && pending.kind !== 'mimic' && pending.kind !== 'crossroad') { /* 다운된 파티원은 지정 불가 */ return { ok: false, msg: '쓰러진 파티원은 나설 수 없습니다.' }; }
       var clock = now;
 
       if (pending.kind === 'event') {
@@ -1115,6 +1215,13 @@
 
       if (pending.kind === 'mimic') {
         return resolveMimic(state, exp, pending, opt, rt, clock);
+      }
+
+      if (pending.kind === 'crossroad') {
+        return resolveCrossroadChoice(state, exp, pending, opt, clock);
+      }
+      if (pending.kind === 'dragon') {
+        return resolveDragonChoice(state, exp, pending, opt, rt, clock);
       }
 
       if (pending.kind === 'boss') {
@@ -1148,6 +1255,105 @@
         }
         startBattle(state, exp, { kind: 'boss', bossId: pending.bossId }, clock, { advantage: goodB ? (rollB.result === 'great' ? 2 : 1) : 0, disadvantage: goodB ? 0 : 1 });
         return { ok: true, roll: rollB };
+      }
+      return { ok: false };
+    }
+
+    /* --- v1.3.0 방관자 확정 선택 처리 (주사위 없음 · 고른 대로 확정) --- */
+    function resolveCrossroadChoice(state, exp, pending, opt, clock) {
+      var cr = CR[pending.cid] || DATA.crossroads[0];
+      var def = null;
+      cr.options.forEach(function (o) { if (o.id === opt.id) def = o; });
+      if (!def) return { ok: false, msg: '없는 선택지입니다.' };
+      var dungeon = DUN[exp.dungeonId];
+      var eff = def.effect || {};
+      var auto = exp._auto;
+      var label = def.label.replace(/^[①②③]\s*/, '');
+      pushLog(exp, (auto ? '🤖 [방치 자동 선택] ' : '🧿 [방관자 선택] ') + cr.title + ' → ' + label, 'story', clock, auto, true);
+      if (eff.text) pushLog(exp, eff.text, 'story', clock, auto, false);
+      var gold = 0;
+      if (eff.goldBase) gold += eff.goldBase;
+      if (eff.goldPerTier) gold += eff.goldPerTier * (dungeon.tier || 1);
+      if (gold > 0) { exp.loot.gold += gold; pushLog(exp, gold + 'G를 얻었다.', 'loot', clock, auto); }
+      if (eff.mat && dungeon.materials && dungeon.materials.length) addLootItem(exp, pickOne(dungeon.materials), eff.mat, clock, auto);
+      if (eff.healPct) exp.members.forEach(function (m) { if (!m.down) m.hp = Math.min(m.maxHp, m.hp + Math.ceil(m.maxHp * eff.healPct)); });
+      if (eff.clearStatus) exp.members.forEach(function (m) { if (!m.down) { m.status.poison = 0; m.status.bleed = 0; m.status.dread = 0; } });
+      if (eff.hurtPct) {
+        exp.members.forEach(function (m) { if (!m.down) applyDamageTo(exp, m, Math.max(1, Math.ceil(m.maxHp * eff.hurtPct)), clock, auto, cr.title); });
+        if (allDown(exp)) { exp.pending = null; settle(state, exp, 'defeat', clock); return { ok: true, crossroad: cr.id, choice: def.id, gold: gold }; }
+      }
+      if (eff.delayNext) exp.extraDelay = (exp.extraDelay || 0) + (dungeon.segTime || 0);
+      if (eff.skipNextTravel) exp.skipTravel = (exp.skipTravel || 0) + 1;
+      exp.lastCrossroad = { cid: cr.id, choice: def.id, auto: auto };
+      if (state.expedition === exp) afterChoiceContinue(state, exp, clock);
+      return { ok: true, crossroad: cr.id, choice: def.id, gold: gold };
+    }
+
+    /* --- v1.3.0 드래곤 특수 선택: 전투 / 공물(골드·전리품) / 도주 (d20 판정) --- */
+    function resolveDragonChoice(state, exp, pending, opt, rt, clock) {
+      var bm = MON[pending.mid] || MON.m_dragon;
+      var rule = DATA.dragonRule || { fightDc: 12, tributeDc: 10, fleeDc: 11, tributeItemDcPenalty: 2, tributeLowGoldDcPenalty: 3, tributeShortGold: 60 };
+      var node = { kind: 'strong', mid: bm.id };
+      var optDef = null;
+      pending.options.forEach(function (o) { if (o.id === opt.id) optDef = o; });
+      if (!optDef) return { ok: false, msg: '없는 선택지입니다.' };
+
+      if (opt.id === 'fight') {
+        var rollF = rollCheck(state, exp, rt, { stat: 'morale', tags: ['fight', 'duel'], dc: rule.fightDc }, null, clock);
+        exp.lastRoll = rollF;
+        var goodF = rollF.result === 'success' || rollF.result === 'great';
+        if (goodF) pushLog(exp, '⚔️ ' + rt.name + '의 전의 판정 ' + (rollF.result === 'great' ? '대성공' : '성공') + '! 기세에 눌린 ' + bm.name + '의 허점이 드러났다. 선제 이점을 잡는다!', 'boss', clock, exp._auto, true);
+        else { pushLog(exp, '✖ ' + rt.name + '의 판정 실패... ' + bm.name + '의 위압에 밀렸다.', 'boss', clock, exp._auto, true); bubbleRandom(exp, rt, 'fail', clock); }
+        startBattle(state, exp, node, clock, { rare: 'dragon', solo: true, advantage: goodF ? (rollF.result === 'great' ? 2 : 1) : 0, disadvantage: goodF ? 0 : 1 });
+        return { ok: true, roll: rollF, dragon: 'fight' };
+      }
+
+      if (opt.id === 'tribute') {
+        var cost = dragonTributeCost(exp);
+        var dc = rule.tributeDc;
+        if (cost.gold < rule.tributeShortGold) dc += rule.tributeLowGoldDcPenalty;
+        if (!cost.item) dc += rule.tributeItemDcPenalty;
+        var rollT = rollCheck(state, exp, rt, { stat: 'charm', tags: ['negotiate', 'merchant'], dc: dc }, null, clock);
+        exp.lastRoll = rollT;
+        var goodT = rollT.result === 'success' || rollT.result === 'great';
+        if (goodT) {
+          var itemName = null;
+          if (cost.gold > 0) exp.loot.gold = Math.max(0, exp.loot.gold - cost.gold);
+          if (cost.item) {
+            itemName = ITEM[cost.item.itemId] ? ITEM[cost.item.itemId].name : cost.item.itemId;
+            cost.item.count -= 1;
+            if (cost.item.count <= 0) { var ix = exp.loot.items.indexOf(cost.item); if (ix >= 0) exp.loot.items.splice(ix, 1); }
+          }
+          pushLog(exp, '💰 ' + rt.name + '이(가) 공물을 바쳤다 — 골드 ' + cost.gold + 'G' + (itemName ? ' + ' + itemName + ' ×1' : '') + '. 드래곤은 공물을 만족스럽게 노려보다 고개를 끄덕였다.', 'boss', clock, exp._auto, true);
+          pushLog(exp, '🐉 "가라." ' + bm.name + '이(가) 보물더미 위로 몸을 돌렸다. 전투 없이 통과한다.', 'event', clock, exp._auto, true);
+          if (rollT.result === 'great') {
+            var gift = pickOne(['m_relic', 'm_crystal']);
+            addLootItem(exp, gift, 1, clock, exp._auto);
+            pushLog(exp, '🎁 드래곤이 콧방귀를 뀌며 ' + ITEM[gift].name + '을(를) 발톱으로 툭 밀어 보냈다.', 'loot', clock, exp._auto, true);
+          }
+          if (state.expedition === exp) afterChoiceContinue(state, exp, clock);
+          return { ok: true, roll: rollT, dragon: 'tribute', paidGold: cost.gold, paidItem: cost.item ? cost.item.itemId : null };
+        }
+        pushLog(exp, '💰 공물이 마음에 들지 않았던 모양이다. ' + bm.name + '이(가) 이빨을 드러내며 달려든다!', 'boss', clock, exp._auto, true);
+        startBattle(state, exp, node, clock, { rare: 'dragon', solo: true, disadvantage: 1, ambush: true });
+        return { ok: true, roll: rollT, dragon: 'tribute' };
+      }
+
+      if (opt.id === 'flee') {
+        var rollR = rollCheck(state, exp, rt, { stat: 'eva', tags: ['evade', 'scout'], dc: rule.fleeDc }, null, clock);
+        exp.lastRoll = rollR;
+        var goodR = rollR.result === 'success' || rollR.result === 'great';
+        if (goodR) {
+          pushLog(exp, '🏃 ' + rt.name + '의 도주 판정 ' + (rollR.result === 'great' ? '대성공' : '성공') + '! ' + bm.name + '은(는) 노려보기만 하다 다시 보물더미 위에 엎드렸다.', 'event', clock, exp._auto, true);
+          bubbleRandom(exp, rt, 'flee', clock);
+          afterChoiceContinue(state, exp, clock);
+          return { ok: true, roll: rollR, dragon: 'flee', escaped: true };
+        }
+        pushLog(exp, '💥 도주 실패! ' + bm.name + '의 화염 브레스가 등을 덮쳤다.', 'boss', clock, exp._auto, true);
+        exp.members.forEach(function (m) { if (!m.down) applyDamageTo(exp, m, Math.max(1, Math.ceil(m.maxHp * 0.12)), clock, exp._auto, bm.name); });
+        if (allDown(exp)) { exp.pending = null; settle(state, exp, 'defeat', clock); return { ok: true, roll: rollR, dragon: 'flee', escaped: false }; }
+        startBattle(state, exp, node, clock, { rare: 'dragon', solo: true, disadvantage: 1 });
+        return { ok: true, roll: rollR, dragon: 'flee', escaped: false };
       }
       return { ok: false };
     }
@@ -1331,6 +1537,8 @@
         alpha: !!def.alpha, wraith: !!def.wraith, summoner: !!def.summoner,
         group: def.group || null, summoned: !!(extra && extra.summoned),
         physRes: pers.physRes || 0, bluntVuln: pers.bluntVuln || 1, magicVuln: pers.magicVuln || 1,
+        rare: def.rare || null, regen: def.regen || 0, pattern: def.pattern || null,
+        regenFire: false, regenElem: false,
         status: null, alive: true, fled: false
       };
       e.maxHp = e.hp;
@@ -1351,7 +1559,7 @@
         enemies.push(makeEnemy(exp, 'm_mimic', 'elite', {}));
       } else if (node.kind === 'strong') {
         enemies.push(makeEnemy(exp, node.mid, 'strong', {}));
-        if (rnd() < 0.5) enemies.push(makeEnemy(exp, pickOne(dungeon.monsters), 'normal', {}));
+        if (!opts.solo && rnd() < 0.5) enemies.push(makeEnemy(exp, pickOne(dungeon.monsters), 'normal', {}));
       } else {
         var count = 1 + (rnd() < (dungeon.tier >= 3 ? 0.55 : 0.4) ? 1 : 0);
         var groupType = null;
@@ -1381,7 +1589,8 @@
       exp.battle = {
         enemies: enemies, round: 0, reinforced: 0, groupType: groupType,
         isBoss: node.kind === 'boss', isMimic: !!opts.isMimic, nodeKind: node.kind,
-        node: node, firstStrike: opts.ambush ? 'enemy' : (adv > 0 ? 'party' : null)
+        node: node, firstStrike: opts.ambush ? 'enemy' : (adv > 0 ? 'party' : null),
+        signals: { left: (BYST.signalsPerBattle || 2), cdUntil: 0, buffs: {}, used: [] }
       };
       exp.phase = 'battle';
       exp.pending = null;
@@ -1389,6 +1598,7 @@
       var names = enemies.map(function (e) { return e.name; }).join(', ');
       if (opts.isMimic) pushLog(exp, '미믹이 모습을 드러냈다!', 'boss', clock, exp._auto, true);
       else if (node.kind === 'boss') pushLog(exp, '보스전 — ' + names + '!', 'boss', clock, exp._auto, true);
+      else if (opts.rare && RARE[opts.rare]) pushLog(exp, '☠️ ' + RARE[opts.rare].rank + ' 【' + names + '】 전투 시작!', 'boss', clock, exp._auto, true);
       else pushLog(exp, '조우! ' + names + '이(가) 달려든다.', 'combat', clock, exp._auto, true);
       // 위압에 약함: 보스 조우 첫 턴 명중·사기 −10%
       if (node.kind === 'boss') {
@@ -1423,6 +1633,8 @@
       b.round++;
       exp.round = b.round;
       var auto = exp._auto;
+      // 턴 시작: 트롤 재생 억제 플래그 초기화 (이번 턴 공격에 따라 다시 켜진다)
+      b.enemies.forEach(function (e) { if (e.alive) { e.regenFire = false; e.regenElem = false; } });
 
       // 행동 순서 (행동력 순)
       var acts = [];
@@ -1469,6 +1681,17 @@
       if (allDown(exp)) { settle(state, exp, 'defeat', clock); return; }
 
       if (!enemyAlive(b).length) { victory(state, exp, clock); return; }
+
+      // --- 트롤 재생: 매 턴 체력 회복 (화염 공격을 맞은 턴은 억제, 그 외 속성·마법은 절반) ---
+      b.enemies.forEach(function (e) {
+        if (!e.alive || !e.regen) return;
+        if (e.regenFire) { pushLog(exp, '🔥 ' + e.label + '의 재생이 화염 공격에 억제되었다!', 'combat', clock, auto, false); return; }
+        var amount = Math.round(e.maxHp * e.regen);
+        if (e.regenElem) amount = Math.round(amount * 0.5);
+        if (amount <= 0 || e.hp >= e.maxHp) return;
+        e.hp = Math.min(e.maxHp, e.hp + amount);
+        pushLog(exp, '🧌 ' + e.label + '의 상처가 아물었다. (+' + amount + ' HP' + (e.regenElem ? ' · 속성 약화' : '') + ')', 'combat', clock, auto, false);
+      });
 
       // --- 소환 계열: 일정 턴 경과 시 소환수 투입 ---
       var summoners = b.enemies.filter(function (e) { return e.alive && e.summoner; });
@@ -1533,6 +1756,7 @@
       var atk = m.stats.atk;
       if (m.jobId === 'berserker') atk = Math.round(atk * (1 + (1 - m.hp / m.maxHp) * 0.35));
       if (b.round === 1 && m.mods.firstAtkPct) atk = Math.round(atk * (1 + m.mods.firstAtkPct / 100));
+      if (sigBuff(b, 'cheer')) atk = Math.round(atk * 1.15); // 방관자의 한마디: 격려
 
       // 무기 사용 기록 (방랑자 전직)
       var ctr = WEAPON_TO_COUNTER[m.weaponSub] || 'sword';
@@ -1550,12 +1774,14 @@
       var hitChance = clamp(m.stats.hit - t.eva, 20, 95);
       if (m.status.dread > 0) hitChance -= 8;
       if (b.round >= 4 && m.flags.longfight) hitChance -= 8;
+      if (sigBuff(b, 'calm')) hitChance += 10; // 방관자의 한마디: 진정해
       if (rInt(1, 100) > hitChance) {
         pushLog(exp, m.name + '의 공격이 빗나갔다.', 'combat', clock, auto, false);
         return;
       }
       // 치명타
       var critChance = m.stats.crit + (m.jobId === 'assassin' && (t.boss || t.elite) ? 15 : 0) + (m.flags.weakness && b.round >= 3 ? 10 : 0);
+      if (sigBuff(b, 'cheer')) critChance += 10; // 방관자의 한마디: 격려
       var crit = rInt(1, 100) <= critChance;
       // 피해 계산
       var dmg = atk * (0.9 + rnd() * 0.2) - t.def * 0.55;
@@ -1573,6 +1799,11 @@
       } else if (hasElement && t.race === 'undead' && m.element === 'holy') dmg *= 1.25;
       dmg = Math.max(1, Math.round(dmg));
       t.hp = Math.max(0, t.hp - dmg);
+      // 트롤 재생 억제 판정: 화염 속성 공격 → 그 턴 재생 완전 억제 / 그 외 속성·속성 마법 → 절반 약화
+      if (t.regen && t.hp > 0) {
+        if (hasElement && m.element === 'fire') t.regenFire = true;
+        else if (hasElement || isMagicJob) t.regenElem = true;
+      }
       var hitTxt = (crit ? '💥 치명타! ' : '') + m.name + '이(가) ' + t.label + '에게 ' + dmg + '의 피해' + (isMagicJob && !hasElement ? ' (속성 마법)' : hasElement ? ' (' + elementName(m.element) + ' 속성)' : '');
       pushLog(exp, hitTxt, 'combat', clock, auto, crit);
       if (t.hp <= 0) {
@@ -1630,15 +1861,73 @@
       if (t.boss || t.kind === 'boss') { exp.bossDefeated = true; }
     }
 
+    /* v1.3.0 키메라: 턴마다 독 분사(0) → 화염 숨결(1) → 물리 강타(2) 순환 */
+    function enemyChimeraAttack(state, exp, e, clock) {
+      var auto = exp._auto;
+      var b = exp.battle;
+      var alive = exp.members.filter(function (m) { return !m.down; });
+      if (!alive.length) return;
+      var cycle = ((b.round || 1) - 1) % 3;
+      var tgt = pickOne(alive);
+      if (cycle === 2) {
+        var hitC = clamp(e.hit - tgt.stats.eva, 15, 95);
+        if (sigBuff(b, 'warn')) hitC -= 10;
+        if (rInt(1, 100) > hitC) { pushLog(exp, tgt.name + '이(가) ' + e.label + '의 물리 강타를 굴러 피했다.', 'combat', clock, auto, false); return; }
+        var dmgC = Math.max(1, Math.round(e.atk * 1.5 * (0.9 + rnd() * 0.2) - tgt.stats.def * 0.5));
+        if (sigBuff(b, 'warn')) dmgC = Math.max(1, Math.round(dmgC * 0.8));
+        if (tgt.block > 0 && rInt(1, 100) <= tgt.block) { dmgC = Math.max(1, Math.round(dmgC * 0.5)); pushLog(exp, '🛡️ ' + tgt.name + '이(가) ' + e.label + '의 물리 강타를 막아냈다. (' + dmgC + ' 피해)', 'combat', clock, auto, false); }
+        else pushLog(exp, '🦁 ' + e.label + '의 물리 강타! ' + tgt.name + '에게 ' + dmgC + '의 피해', 'combat', clock, auto, false);
+        tgt.hp = Math.max(0, tgt.hp - dmgC);
+        if (tgt.hp <= 0) { tgt.down = true; pushLog(exp, '💀 ' + tgt.name + '이(가) 쓰러졌다!', 'combat', clock, auto, true); tgt.bubble = { text: pickOne(DATA.speech.down), until: clock + BUBBLE_MS }; }
+        else enemyLowHpFollowup(state, exp, tgt, clock);
+        return;
+      }
+      if (cycle === 1) {
+        pushLog(exp, '🔥 ' + e.label + '의 화염 숨결이 파티를 휩쓴다!', 'combat', clock, auto, false);
+        alive.forEach(function (m) {
+          var d = Math.max(1, Math.round(e.atk * 0.75 * (0.9 + rnd() * 0.2) - m.stats.def * 0.5));
+          if (sigBuff(b, 'warn')) d = Math.max(1, Math.round(d * 0.8));
+          if (m.block > 0 && rInt(1, 100) <= m.block) d = Math.max(1, Math.round(d * 0.5));
+          m.hp = Math.max(0, m.hp - d);
+          pushLog(exp, m.name + '이(가) 화염 숨결에 ' + d + '의 피해를 입었다.', 'combat', clock, auto, false);
+          if (m.hp <= 0) { m.down = true; pushLog(exp, '💀 ' + m.name + '이(가) 쓰러졌다!', 'combat', clock, auto, true); m.bubble = { text: pickOne(DATA.speech.down), until: clock + BUBBLE_MS }; }
+        });
+        return;
+      }
+      // cycle 0: 독 분사 — 한 명에게 피해 + 중독
+      var hitP = clamp(e.hit - tgt.stats.eva, 15, 95);
+      if (sigBuff(b, 'warn')) hitP -= 10;
+      if (rInt(1, 100) > hitP) { pushLog(exp, tgt.name + '이(가) ' + e.label + '의 독 분사를 피했다.', 'combat', clock, auto, false); return; }
+      var dmgP = Math.max(1, Math.round(e.atk * 0.9 * (0.9 + rnd() * 0.2) - tgt.stats.def * 0.5));
+      if (sigBuff(b, 'warn')) dmgP = Math.max(1, Math.round(dmgP * 0.8));
+      tgt.hp = Math.max(0, tgt.hp - dmgP);
+      pushLog(exp, '☠️ ' + e.label + '의 독 분사! ' + tgt.name + '에게 ' + dmgP + '의 피해', 'combat', clock, auto, false);
+      if (tgt.hp <= 0) { tgt.down = true; pushLog(exp, '💀 ' + tgt.name + '이(가) 쓰러졌다!', 'combat', clock, auto, true); tgt.bubble = { text: pickOne(DATA.speech.down), until: clock + BUBBLE_MS }; return; }
+      if (!tgt.flags.poisonResist) { tgt.status.poison = 2; pushLog(exp, '☠️ ' + tgt.name + '이(가) 중독되었다.', 'combat', clock, auto, false); }
+      enemyLowHpFollowup(state, exp, tgt, clock);
+    }
+    function enemyLowHpFollowup(state, exp, tgt, clock) {
+      if (!exp.battle || tgt.down) return;
+      if (tgt.hp / tgt.maxHp <= 0.35) {
+        bubbleRandom(exp, tgt, 'lowHp', clock);
+        if (tgt.healLastRound !== exp.battle.round) {
+          tgt.healLastRound = exp.battle.round;
+          autoUseHeal(state, exp, tgt, clock);
+        }
+      }
+    }
+
     function enemyAttack(state, exp, e, clock) {
       var auto = exp._auto;
       var alive = exp.members.filter(function (m) { return !m.down; });
       if (!alive.length) return;
+      if (e.pattern === 'chimera') { enemyChimeraAttack(state, exp, e, clock); return; }
       // 묵직한 존재감: 전열 파티원이 있으면 후열 대신 그쪽을 노린다
       var presence = alive.filter(function (m) { return m.flags.presence; });
       var tgt;
       if (presence.length && rnd() < 0.45) tgt = pickOne(presence); else tgt = pickOne(alive);
       var hitChance = clamp(e.hit - tgt.stats.eva, 15, 95);
+      if (sigBuff(exp.battle, 'warn')) hitChance -= 10; // 방관자의 한마디: 경고
       if (b_ambush(e)) { /* 기습 첫 턴은 startBattle 에서 처리 */ }
       if (exp.battle.round >= 4 && tgt.flags.longfight) hitChance += 8;
       if (rInt(1, 100) > hitChance) {
@@ -1646,6 +1935,7 @@
         return;
       }
       var dmg = Math.max(1, Math.round(e.atk * (0.9 + rnd() * 0.2) - tgt.stats.def * 0.5));
+      if (sigBuff(exp.battle, 'warn')) dmg = Math.max(1, Math.round(dmg * 0.8));
       // 방어구 막기
       if (tgt.block > 0 && rInt(1, 100) <= tgt.block) {
         dmg = Math.max(1, Math.round(dmg * 0.5));
@@ -1658,9 +1948,9 @@
       if (e.personality === 'trickster' && tgt.hp > 0 && rnd() < 0.25) {
         if (rnd() < 0.5) {
           if (!tgt.flags.poisonResist) { tgt.status.poison = 2; pushLog(exp, '☠️ ' + tgt.name + '이(가) 중독되었다.', 'combat', clock, auto, false); }
-        } else {
+        } else if (!sigBuff(exp.battle, 'calm')) {
           tgt.status.dread = 2; pushLog(exp, '😨 ' + tgt.name + '이(가) 사기 저하를 받았다.', 'combat', clock, auto, false);
-        }
+        } // 진정해(calm): 기질 폭주로 인한 사기 저하 억제
       }
       if (tgt.hp <= 0) {
         tgt.down = true;
@@ -1744,6 +2034,8 @@
       nonsummon.forEach(function (e) {
         var km = e.kind === 'boss' ? 3 : e.kind === 'strong' || e.kind === 'elite' ? 1.6 : 1;
         gold += Math.round(rInt(3, 8) * dungeon.tier * km * 1.4);
+        // v1.3.0 희귀 조우 처치 보너스 (드래곤: 대량 골드)
+        if (e.rare && RARE[e.rare] && RARE[e.rare].killGold && RARE[e.rare].killGold[1] > 0) gold += rInt(RARE[e.rare].killGold[0], RARE[e.rare].killGold[1]);
       });
       var dropPct = 0;
       exp.members.forEach(function (m) { if (!m.down) dropPct += (m.mods.dropPct || 0); });
@@ -1752,7 +2044,11 @@
       var gotDrops = [];
       nonsummon.forEach(function (e) {
         var md = MON[e.mid];
-        if (md && md.drops && rnd() < (e.kind === 'boss' ? 0.9 : e.kind === 'strong' ? 0.6 : 0.35)) {
+        if (md && md.rare && md.drops) {
+          // 희귀 조우(재해급·강적)는 전리품을 전부 확정 드랍
+          md.drops.forEach(function (did) { addLootItem(exp, did, 1, clock, auto); });
+          pushLog(exp, '👑 ' + md.name + '의 전리품 — ' + md.drops.map(function (did) { return ITEM[did].name; }).join(', ') + '을(를) 모두 챙겼다.', 'loot', clock, auto, true);
+        } else if (md && md.drops && rnd() < (e.kind === 'boss' ? 0.9 : e.kind === 'strong' ? 0.6 : 0.35)) {
           addLootItem(exp, pickOne(md.drops), 1, clock, auto);
         }
         if (e.kind === 'boss' && rnd() < 0.55) gotDrops.push(pickOne(dungeon.loot));
@@ -1826,6 +2122,9 @@
         if (okSmoke) {
           pushLog(exp, '💨 ' + user.name + '이(가) 연막탄을 터뜨렸다! 연기에 몸을 숨겨 도주에 성공했다. (연막탄 80%)', 'combat', clock, auto, true);
           bubbleRandom(exp, user, 'flee', clock);
+          // 겁쟁이: 낮은 확률로 돌발 반응(말풍선만) — 연막탄 도주는 확정 적용(80%)
+          var cowS = exp.members.filter(function (m) { return !m.down && m.flags.coward; })[0];
+          if (cowS && rnd() < (BYST.cowardBubbleChance === undefined ? 0.25 : BYST.cowardBubbleChance)) setBubble(exp, cowS.id, pickOne(DATA.speech.cowardSmoke || ['빨리!']), clock);
           endBattleFled(state, exp, clock);
           return { ok: true, success: true, smoke: true, chance: 80 };
         }
@@ -1878,6 +2177,91 @@
     }
 
     /* =========================================================
+     * 12-b. 제3자(방관자) 개입 — 전투 중 「방관자의 한마디」 · 아이템/연막탄 제안 (v1.3.0)
+     * ========================================================= */
+    function ensureSignals(b) {
+      if (!b.signals) b.signals = { left: (BYST.signalsPerBattle || 2), cdUntil: 0, buffs: {}, used: [] };
+      if (!b.signals.buffs) b.signals.buffs = {};
+      if (!b.signals.used) b.signals.used = [];
+      return b.signals;
+    }
+    function sigBuff(b, kind) {
+      if (!b || !b.signals || !b.signals.buffs) return false;
+      var until = b.signals.buffs[kind];
+      return until !== undefined && (b.round || 0) <= until;
+    }
+    function signalChance(exp) {
+      var base = (BYST.signalSuccess === undefined ? 0.70 : BYST.signalSuccess);
+      var alive = exp.members.filter(function (m) { return !m.down; });
+      if (!alive.length) return base;
+      var j = 0; alive.forEach(function (m) { j += (m.stats.judgment || 10); }); j = j / alive.length;
+      return clamp(base + Math.round((j - 10) * 0.01 * 100) / 100, 0.40, 0.90);
+    }
+    function bystanderSignal(state, kind, now) {
+      now = now === undefined ? nowFn() : now;
+      var exp = state.expedition;
+      if (!exp || exp.phase !== 'battle' || !exp.battle) return { ok: false, msg: '전투 중에만 방관자의 한마디를 보낼 수 있습니다.' };
+      var b = exp.battle, sg = ensureSignals(b);
+      var def = BYST.signals && BYST.signals[kind];
+      if (!def) return { ok: false, msg: '알 수 없는 신호입니다.' };
+      if (sg.left <= 0) return { ok: false, msg: '이번 전투에서 방관자의 한마디를 모두 썼습니다.' };
+      if (now < sg.cdUntil) return { ok: false, msg: '아직 숨을 고르는 중입니다.' };
+      sg.left -= 1;
+      sg.cdUntil = now + (BYST.signalCooldownMs || 3200);
+      sg.used.push(kind);
+      var clock = now, auto = exp._auto;
+      var p = signalChance(exp);
+      var success = rnd() < p;
+      var alive = exp.members.filter(function (m) { return !m.down; });
+      if (success) {
+        var rounds = BYST.signalRounds || 2;
+        sg.buffs[kind] = (b.round || 0) + rounds;
+        pushLog(exp, '📣 [방관자의 한마디] ' + def.icon + ' ' + def.name + ' — ' + def.successText, 'boss', clock, auto, true);
+        if (kind === 'calm') alive.forEach(function (m) { m.status.dread = 0; });
+        var bubKey = kind === 'cheer' ? 'bystanderCheer' : kind === 'warn' ? 'bystanderWarn' : 'bystanderCalm';
+        if (alive.length) { var sp = pickOne(alive); setBubble(exp, sp.id, pickOne(DATA.speech[bubKey] || ['…!']), clock); }
+      } else {
+        pushLog(exp, '📣 [방관자의 한마디] ' + def.icon + ' ' + def.name + ' — ' + def.failText, 'story', clock, auto, false);
+        if (alive.length) { var fm = pickOne(alive); setBubble(exp, fm.id, pickOne(DATA.speech.bystanderFail || ['…?']), clock); }
+      }
+      return { ok: true, success: success, chance: Math.round(p * 100), kind: kind, left: sg.left };
+    }
+
+    /* 아이템(치유 물약) 제안: 기본은 확정 적용 — 의심병만 낮은 확률로 거부(말풍선),
+     * 겁쟁이는 낮은 확률로 돌발 말풍선(효과에는 영향 없음). */
+    function suggestPotion(state, now) {
+      now = now === undefined ? nowFn() : now;
+      var exp = state.expedition;
+      if (!exp || exp.phase !== 'battle' || !exp.battle) return { ok: false, msg: '전투 중에만 물약을 제안할 수 있습니다.' };
+      var clock = now, auto = exp._auto;
+      var alive = exp.members.filter(function (m) { return !m.down; });
+      if (!alive.length) return { ok: false, msg: '제안할 파티원이 없습니다.' };
+      var target = alive[0];
+      alive.forEach(function (m) { if (m.hp / m.maxHp < target.hp / target.maxHp) target = m; });
+      var pm = findMember(state, target.id);
+      var from = null;
+      if (pm) for (var i = 0; i < pm.consumables.length; i++) { if (pm.consumables[i] === 'c_potion') { pm.consumables[i] = null; from = 'self'; break; } }
+      if (!from) {
+        if (bagCount(state, 'c_potion') <= 0) return { ok: false, msg: '치유 물약이 없습니다.' };
+        if (target.flags.suspicious && rnd() < suspicionChance(exp)) {
+          pushLog(exp, '🤨 [의심병] ' + target.name + '이(가) 방관자의 물약 제안을 거부했다. "' + DATA.speech.suspicion[0] + '"', 'quirk', clock, auto, true);
+          target.bubble = { text: DATA.speech.suspicion[0], until: clock + BUBBLE_MS };
+          return { ok: true, gave: false, refused: true, target: target.name };
+        }
+        removeFromBag(state, 'c_potion', 1);
+        from = 'bag';
+      }
+      var cow = alive.filter(function (m) { return m.flags.coward; });
+      var cowLine = (cow.length && rnd() < (BYST.cowardBubbleChance === undefined ? 0.25 : BYST.cowardBubbleChance)) ? pickOne(DATA.speech.cowardPotion || ['으앗…']) : null;
+      var amt = Math.round(target.maxHp * (BYST.potionHealPct || 0.40) * (1 + (target.mods.healPct || 0) / 100));
+      target.hp = Math.min(target.maxHp, target.hp + amt);
+      pushLog(exp, '🧪 [방관자 제안] ' + target.name + '이(가) 치유 물약을 마셨다. (+' + amt + ' HP)', 'loot', clock, auto, false);
+      if (cowLine) { var cm = cow[0]; setBubble(exp, cm.id, cowLine, clock); pushLog(exp, '💬 ' + cm.name + ': "' + cowLine + '"', 'quirk', clock, auto, false); }
+      else bubbleRandom(exp, target, 'heal', clock);
+      return { ok: true, gave: true, healed: amt, target: target.name, from: from };
+    }
+
+    /* =========================================================
      * 13. AFK 자동 선택 · 진행
      * ========================================================= */
     function autoChoose(state, exp, clock) {
@@ -1924,6 +2308,19 @@
         resolveMimic(state, exp, pending, pending.options[0], rtM, clock);
         return;
       }
+      if (pending.kind === 'crossroad') {
+        // 방치 시 기본 선택(안전한 auto 선택지)으로 확정 진행
+        var optC = pending.options.filter(function (o) { return o.auto; })[0] || pending.options[0];
+        choose(state, optC.id, null, clock);
+        return;
+      }
+      if (pending.kind === 'dragon') {
+        // 방치 시 안전하게 도주 선택
+        var optD = pending.options.filter(function (o) { return o.id === 'flee'; })[0] || pending.options[0];
+        var md = bestMemberFor(state, exp, optD, null);
+        choose(state, optD.id, md ? md.id : null, clock);
+        return;
+      }
       if (pending.kind === 'boss') {
         var avg = 0, n = 0; exp.members.forEach(function (m) { if (!m.down) { avg += m.hp / m.maxHp; n++; } }); avg = n ? avg / n : 0;
         var optB;
@@ -1947,7 +2344,8 @@
       }
     }
 
-    function tick(state, now) {
+    function tick(state, now, opts) {
+      opts = opts || {};
       now = now === undefined ? nowFn() : now;
       refresh(state, now);
       var exp = state.expedition;
@@ -1965,6 +2363,10 @@
           var t = exp.nextRoundAt;
           runBattleRound(state, exp, t);
           if (state.expedition === exp && exp.phase === 'battle') exp.nextRoundAt = t + ROUND_MS;
+        } else if (exp.phase === 'choice' && opts.bystanderAuto && exp.pending && exp.pending.autoAt && now >= exp.pending.autoAt) {
+          // v1.3.0 방관자 개입 대기 시간 초과 → 기본(안전) 선택으로 자동 진행 (방치 시 멈춤 방지)
+          autoChoose(state, exp, now);
+          if (state.expedition === exp) exp._auto = false;
         } else break;
       }
       state.lastSeenAt = now;
@@ -2171,7 +2573,9 @@
       choose: choose, escapeAttempt: escapeAttempt, escapeChance: escapeChance, returnHome: returnHome,
       computeCheck: computeCheck, rollCheck: rollCheck, bestMemberFor: bestMemberFor,
       settle: settle, checkSummary: checkSummary, suspicionChance: suspicionChance,
-      autoChoose: autoChoose
+      autoChoose: autoChoose,
+      // v1.3.0 제3자(방관자) 개입
+      bystanderSignal: bystanderSignal, suggestPotion: suggestPotion, sigBuff: sigBuff, signalChance: signalChance
     };
   }
 

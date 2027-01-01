@@ -1,6 +1,6 @@
 /*
- * 리틀 포켓 판타지 — 데이터 (직종 45종 · 기질 81종 · 아이템 · 몬스터 · 던전 9곳 · 사건 · 의뢰)
- * 기획서 v2.2 (AFK_TRPG_기획서_v2.1 + 2026-12-29~30 확정 사항 + 앱 이름) 기준.
+ * 리틀 포켓 판타지 — 데이터 (직종 45종 · 기질 81종 · 아이템 · 몬스터 47종 · 던전 10곳 · 사건 · 희귀 조우 · 방관자 개입 · 의뢰)
+ * 기획서 v2.3 (v2.2 + v1.3.0 희귀 조우 3종 · 버려진 연금 연구실 · 제3자(방관자) 개입) 기준.
  * UMD: 브라우저에서는 window.LPFData, Node 테스트에서는 require() 로 읽습니다.
  */
 (function (root, factory) {
@@ -13,19 +13,22 @@
 
   DATA.app = {
     name: '리틀 포켓 판타지',
-    version: '1.2.0',
+    version: '1.3.0',
     saveKey: 'lpf.save.v1',
     speedKey: 'lpf.speed.v1',
+    bystanderKey: 'lpf.bystander.v1',
     settingsKey: 'lpf.settings.v1'
   };
 
-  /* ---------- v1.2.0 전용 일러스트 · 배경 · 사운드 매핑 ----------
-   * 모든 그림은 v1.2.0 에서 팬스킹풍 각진 팝아트 카툰으로 전부 새로 생성한 전용 WebP 입니다(75장 1:1 매핑 유지).
+  /* ---------- v1.3.0 전용 일러스트 · 배경 · 사운드 매핑 ----------
+   * v1.2.0 팬스킹풍 각진 팝아트 카툰 75장 + v1.3.0 신규 15장(전용 몬스터 11 + 희귀 조우 3 + 연구실 배경 1 = 90장).
+   * 몬스터 47종은 전부 1:1 전용 아트(m_chest 는 미믹 선택지용 일반 상자 기믹).
    * (경로: assets/art/<key>.webp, assets/audio/<파일>) */
   DATA.artThemes = {
     title: 'bg_title', tavern: 'bg_tavern',
     field: 'bg_field', indoor: 'bg_indoor', forest: 'bg_forest', camp: 'bg_camp',
-    swamp: 'bg_swamp', mine: 'bg_mine', library: 'bg_library', tomb: 'bg_tomb', ruins: 'bg_ruins'
+    swamp: 'bg_swamp', mine: 'bg_mine', library: 'bg_library', tomb: 'bg_tomb', ruins: 'bg_ruins',
+    lab: 'bg_lab'
   };
   DATA.artSpecial = { title: 'bg_title', emblem: 'j_wanderer', chest: 'm_chest' };
   DATA.bgm = {
@@ -510,21 +513,21 @@
   DATA.monsters = [
     // tier 1
     mon('m_slime', '돌멩이 슬라임', 'm_slime', 'beast', 'armored', { hp: 26, atk: 6, def: 3, hit: 66, eva: 5, spd: 7 }, { drops: ['m_cloth'], tier: 1 }),
-    mon('m_moss_slime', '이끼 슬라임', 'm_slime', 'plant', 'armored', { hp: 28, atk: 6, def: 3, hit: 66, eva: 6, spd: 7 }, { drops: ['m_herb', 'm_cloth'], tier: 1 }),
+    mon('m_moss_slime', '이끼 슬라임', 'm_moss_slime', 'plant', 'armored', { hp: 28, atk: 6, def: 3, hit: 66, eva: 6, spd: 7 }, { drops: ['m_herb', 'm_cloth'], tier: 1 }),
     mon('m_spore', '독포자 버섯', 'm_mushroom', 'plant', 'trickster', { hp: 24, atk: 6, def: 2, hit: 70, eva: 6, spd: 8 }, { drops: ['m_poison_herb', 'm_herb'], tier: 1 }),
     mon('m_crow', '야생 묘지 까마귀', 'm_crow', 'beast', 'agile', { hp: 20, atk: 7, def: 1, hit: 72, eva: 14, spd: 12 }, { drops: ['m_cloth'], tier: 1 }),
     mon('m_rat', '철창 쥐', 'm_rat', 'beast', 'agile', { hp: 20, atk: 7, def: 1, hit: 70, eva: 13, spd: 12 }, { drops: ['m_leather'], tier: 1 }),
     mon('m_bat', '동굴 흡혈박쥐', 'm_bat', 'beast', 'agile', { hp: 18, atk: 7, def: 1, hit: 72, eva: 15, spd: 13 }, { drops: ['m_leather'], tier: 1 }),
-    mon('m_gear_mouse', '태엽 톱니 쥐', 'm_rat', 'construct', 'agile', { hp: 22, atk: 7, def: 2, hit: 70, eva: 12, spd: 11 }, { drops: ['m_ore'], tier: 1 }),
-    mon('m_jar_bat', '감전된 유리병 박쥐', 'm_bat', 'construct', 'trickster', { hp: 20, atk: 8, def: 1, hit: 70, eva: 12, spd: 11 }, { drops: ['m_ore'], tier: 1 }),
+    mon('m_gear_mouse', '태엽 톱니 쥐', 'm_gear_mouse', 'construct', 'agile', { hp: 22, atk: 7, def: 2, hit: 70, eva: 12, spd: 11 }, { drops: ['m_ore'], tier: 1 }),
+    mon('m_jar_bat', '감전된 유리병 박쥐', 'm_jar_bat', 'construct', 'trickster', { hp: 20, atk: 8, def: 1, hit: 70, eva: 12, spd: 11 }, { drops: ['m_ore'], tier: 1 }),
     mon('m_steel_claw', '삐걱이는 강철 집게팔', 'm_steel_claw', 'construct', 'heavy', { hp: 30, atk: 9, def: 3, hit: 64, eva: 5, spd: 7 }, { drops: ['m_ore'], tier: 1 }),
     mon('m_moss_guardian', '이끼 골렘 수호자', 'm_moss_golem', 'plant', 'armored', { hp: 40, atk: 6, def: 3, hit: 66, eva: 4, spd: 7 }, { drops: ['m_herb', 'm_cloth'], tier: 1, boss: true }),
     mon('m_potion_golem', '보글거리는 약물 골렘', 'm_potion_golem', 'construct', 'heavy', { hp: 44, atk: 7, def: 3, hit: 66, eva: 4, spd: 7 }, { drops: ['m_essence'], tier: 1, boss: true }),
     // tier 2
     mon('m_wolf', '굶주린 늑대', 'm_wolf', 'beast', 'agile', { hp: 30, atk: 8, def: 2, hit: 72, eva: 13, spd: 12 }, { drops: ['m_leather'], tier: 2, group: 'wolf' }),
     mon('m_alpha_wolf', '알파 늑대', 'm_alpha_wolf', 'beast', 'heavy', { hp: 46, atk: 12, def: 3, hit: 70, eva: 8, spd: 10 }, { drops: ['m_leather'], tier: 2, group: 'wolf', alpha: true }),
-    mon('m_shadow_bat', '그림자 박쥐', 'm_bat', 'beast', 'agile', { hp: 24, atk: 8, def: 1, hit: 72, eva: 16, spd: 13 }, { drops: ['m_leather'], tier: 2 }),
-    mon('m_thorn_goblin', '가시덤불 고블린', 'm_goblin', 'goblin', 'agile', { hp: 28, atk: 8, def: 2, hit: 72, eva: 12, spd: 11 }, { drops: ['m_cloth'], tier: 2, group: 'goblin' }),
+    mon('m_shadow_bat', '그림자 박쥐', 'm_shadow_bat', 'beast', 'agile', { hp: 24, atk: 8, def: 1, hit: 72, eva: 16, spd: 13 }, { drops: ['m_leather'], tier: 2 }),
+    mon('m_thorn_goblin', '가시덤불 고블린', 'm_thorn_goblin', 'goblin', 'agile', { hp: 28, atk: 8, def: 2, hit: 72, eva: 12, spd: 11 }, { drops: ['m_cloth'], tier: 2, group: 'goblin' }),
     mon('m_goblin', '고블린 약탈자', 'm_goblin', 'goblin', 'agile', { hp: 28, atk: 8, def: 2, hit: 72, eva: 11, spd: 11 }, { drops: ['m_cloth'], tier: 2, group: 'goblin' }),
     mon('m_goblin_shaman', '고블린 주술사', 'm_goblin_shaman', 'goblin', 'trickster', { hp: 26, atk: 8, def: 2, hit: 70, eva: 10, spd: 10 }, { drops: ['m_herb', 'm_cloth'], tier: 2, group: 'goblin' }),
     mon('m_harpy', '둥지 지키는 하피', 'm_harpy', 'beast', 'agile', { hp: 28, atk: 9, def: 2, hit: 74, eva: 15, spd: 13 }, { drops: ['m_cloth'], tier: 2 }),
@@ -534,20 +537,20 @@
     mon('m_poison_toad', '독안개 두꺼비', 'm_toad', 'beast', 'trickster', { hp: 34, atk: 9, def: 2, hit: 72, eva: 8, spd: 9 }, { drops: ['m_poison_herb', 'm_rare_herb'], tier: 3 }),
     mon('m_swamp_siren', '맹독 늪 세이렌', 'm_siren', 'spirit', 'trickster', { hp: 44, atk: 10, def: 2, hit: 74, eva: 12, spd: 10 }, { drops: ['m_rare_herb', 'm_essence'], tier: 3, boss: true }),
     mon('m_grave_spider', '비석 거미', 'm_spider', 'beast', 'agile', { hp: 28, atk: 9, def: 2, hit: 72, eva: 14, spd: 12 }, { drops: ['m_bone'], tier: 3 }),
-    mon('m_stone_golem', '비석 골렘', 'm_moss_golem', 'construct', 'armored', { hp: 44, atk: 10, def: 4, hit: 66, eva: 4, spd: 7 }, { drops: ['m_ore'], tier: 3 }),
+    mon('m_stone_golem', '비석 골렘', 'm_stone_golem', 'construct', 'armored', { hp: 44, atk: 10, def: 4, hit: 66, eva: 4, spd: 7 }, { drops: ['m_ore'], tier: 3 }),
     mon('m_gate_golem', '증기 장갑 경비 골렘', 'm_gate_golem', 'construct', 'armored', { hp: 62, atk: 12, def: 5, hit: 68, eva: 4, spd: 7 }, { drops: ['m_rare_ore', 'm_ore'], tier: 3, boss: true }),
     mon('m_wraith', '망령', 'm_wraith', 'undead', 'agile', { hp: 36, atk: 10, def: 2, hit: 76, eva: 16, spd: 12 }, { drops: ['m_bone', 'm_essence'], tier: 3, wraith: true }),
     mon('m_ink_copier', '공허 잉크 필경사', 'm_ink_copier', 'construct', 'trickster', { hp: 32, atk: 9, def: 2, hit: 72, eva: 10, spd: 10 }, { drops: ['m_page', 'm_cloth'], tier: 3 }),
     mon('m_candle_ghoul', '촛농 구울', 'm_candle_ghoul', 'undead', 'heavy', { hp: 42, atk: 11, def: 3, hit: 66, eva: 6, spd: 8 }, { drops: ['m_bone'], tier: 3 }),
-    mon('m_moth_swarm', '납골당 나방 떼', 'm_bat', 'beast', 'trickster', { hp: 26, atk: 8, def: 1, hit: 72, eva: 14, spd: 11 }, { drops: ['m_cloth'], tier: 3 }),
-    mon('m_gear_wraith', '톱니 망령', 'm_wraith', 'undead', 'agile', { hp: 38, atk: 10, def: 2, hit: 74, eva: 14, spd: 12 }, { drops: ['m_ore', 'm_essence'], tier: 3, wraith: true }),
+    mon('m_moth_swarm', '납골당 나방 떼', 'm_moth_swarm', 'beast', 'trickster', { hp: 26, atk: 8, def: 1, hit: 72, eva: 14, spd: 11 }, { drops: ['m_cloth'], tier: 3 }),
+    mon('m_gear_wraith', '톱니 망령', 'm_gear_wraith', 'undead', 'agile', { hp: 38, atk: 10, def: 2, hit: 74, eva: 14, spd: 12 }, { drops: ['m_ore', 'm_essence'], tier: 3, wraith: true }),
     mon('m_static_imp', '정전기 임프', 'm_static_imp', 'construct', 'trickster', { hp: 30, atk: 10, def: 2, hit: 72, eva: 13, spd: 12 }, { drops: ['m_essence'], tier: 3 }),
-    mon('m_void_scribe', '공허의 서기관', 'm_ink_copier', 'construct', 'trickster', { hp: 58, atk: 12, def: 3, hit: 74, eva: 10, spd: 10 }, { drops: ['m_page', 'm_relic'], tier: 3, boss: true }),
+    mon('m_void_scribe', '공허의 서기관', 'm_void_scribe', 'construct', 'trickster', { hp: 58, atk: 12, def: 3, hit: 74, eva: 10, spd: 10 }, { drops: ['m_page', 'm_relic'], tier: 3, boss: true }),
     mon('m_mimic', '미믹', 'm_mimic', 'construct', 'armored', { hp: 34, atk: 10, def: 3, hit: 72, eva: 8, spd: 9 }, { drops: ['m_essence', 'm_relic'], tier: 3, mimic: true }),
     // tier 4
     mon('m_skeleton', '녹슨 칼날 해골', 'm_skeleton', 'undead', 'heavy', { hp: 40, atk: 11, def: 3, hit: 68, eva: 7, spd: 8 }, { drops: ['m_bone'], tier: 4 }),
-    mon('m_shield_skeleton', '묘지 방패 해골', 'm_skeleton', 'undead', 'armored', { hp: 46, atk: 10, def: 5, hit: 68, eva: 4, spd: 7 }, { drops: ['m_bone', 'm_ore'], tier: 4 }),
-    mon('m_bone_dog', '흔들리는 뼈 강아지', 'm_skeleton', 'undead', 'agile', { hp: 30, atk: 10, def: 2, hit: 74, eva: 15, spd: 13 }, { drops: ['m_bone'], tier: 4 }),
+    mon('m_shield_skeleton', '묘지 방패 해골', 'm_shield_skeleton', 'undead', 'armored', { hp: 46, atk: 10, def: 5, hit: 68, eva: 4, spd: 7 }, { drops: ['m_bone', 'm_ore'], tier: 4 }),
+    mon('m_bone_dog', '흔들리는 뼈 강아지', 'm_bone_dog', 'undead', 'agile', { hp: 30, atk: 10, def: 2, hit: 74, eva: 15, spd: 13 }, { drops: ['m_bone'], tier: 4 }),
     mon('m_mummy', '썩은 나무 관 미라', 'm_mummy', 'undead', 'heavy', { hp: 50, atk: 13, def: 3, hit: 68, eva: 5, spd: 8 }, { drops: ['m_cloth', 'm_bone'], tier: 4 }),
     mon('m_lich', '고대의 리치', 'm_lich', 'undead', 'trickster', { hp: 54, atk: 12, def: 3, hit: 76, eva: 10, spd: 10 }, { drops: ['m_bone', 'm_essence', 'm_crystal'], tier: 4, summoner: true, elite: true }),
     mon('m_hollow_sentry', '텅 빈 갑옷 파수병', 'm_hollow_sentry', 'construct', 'heavy', { hp: 46, atk: 12, def: 4, hit: 68, eva: 6, spd: 8 }, { drops: ['m_ore'], tier: 4 }),
@@ -555,10 +558,40 @@
     mon('m_mirror_crawler', '거울 조각 기는 것', 'm_mirror_crawler', 'construct', 'agile', { hp: 34, atk: 11, def: 2, hit: 74, eva: 16, spd: 13 }, { drops: ['m_crystal'], tier: 4 }),
     mon('m_eclipse_herald', '일식 전령', 'm_eclipse_herald', 'spirit', 'trickster', { hp: 46, atk: 12, def: 2, hit: 76, eva: 14, spd: 12 }, { drops: ['m_essence', 'm_crystal'], tier: 4 }),
     mon('m_gloom_lord', '흑단 관의 영주', 'm_gloom_lord', 'undead', 'trickster', { hp: 88, atk: 16, def: 4, hit: 80, eva: 10, spd: 11 }, { drops: ['m_relic', 'm_crystal', 'm_bone'], tier: 4, summoner: true, boss: true }),
-    mon('m_rift_watcher', '균열의 감시자', 'm_rift_watcher', 'construct', 'armored', { hp: 95, atk: 17, def: 5, hit: 78, eva: 8, spd: 10 }, { drops: ['m_relic', 'm_crystal', 'm_rare_ore'], tier: 4, boss: true })
+    mon('m_rift_watcher', '균열의 감시자', 'm_rift_watcher', 'construct', 'armored', { hp: 95, atk: 17, def: 5, hit: 78, eva: 8, spd: 10 }, { drops: ['m_relic', 'm_crystal', 'm_rare_ore'], tier: 4, boss: true }),
+    // v1.3.0 희귀 조우 (재해급 · 강적) — 전부 전용 아트, 던전 일반 몬스터 목록에는 넣지 않고 DATA.rareEncounters 로만 조우
+    mon('m_dragon', '고대 드래곤', 'm_dragon', 'dragon', 'heavy', { hp: 100, atk: 18, def: 5, hit: 82, eva: 8, spd: 11 }, { drops: ['m_relic', 'm_crystal', 'm_rare_ore'], tier: 4, rare: 'dragon', elite: true, desc: '보물에 대한 욕심으로 가득한 재해급 고룡. 처치 시 전설급 재료와 대량 골드를 남긴다.' }),
+    mon('m_chimera', '키메라', 'm_chimera', 'beast', 'heavy', { hp: 70, atk: 11, def: 4, hit: 78, eva: 9, spd: 13 }, { drops: ['m_essence', 'm_rare_herb', 'm_crystal'], tier: 3, rare: 'chimera', elite: true, pattern: 'chimera', desc: '연금술로 뒤섞인 합성수. 턴마다 독 · 화염 · 물리 강타가 번갈아 나온다.' }),
+    mon('m_troll', '트롤', 'm_troll', 'beast', 'heavy', { hp: 62, atk: 15, def: 3, hit: 74, eva: 6, spd: 10 }, { drops: ['m_rare_herb', 'm_leather', 'm_relic'], tier: 2, rare: 'troll', elite: true, regen: 0.08, desc: '괴력을 지닌 숲의 강적. 매 턴 체력을 재생한다 — 화염/속성 공격으로 억제할 수 있다.' })
   ];
   DATA.monsterMap = {};
   DATA.monsters.forEach(function (m) { DATA.monsterMap[m.id] = m; });
+
+  /* ---------- 7-b. 희귀 조우 (v1.3.0) ----------
+   * 재해급 드래곤 · 강적 키메라 · 트롤은 일반 몬스터 풀에 넣지 않고, 지정된 던전의
+   * '전투/강적 노드'마다 chance 확률로만 등장한다(대폭 낮은 조우 확률).
+   * dragon 은 여기에 더해 eventChance 확률로 '보물더미 비밀방'(e_dragon_lair) 사건 노드가 추가된다. */
+  DATA.rareEncounters = {
+    dragon: {
+      id: 'dragon', mid: 'm_dragon', name: '고대 드래곤', rank: '재해급',
+      dungeonId: 'ruins_deep', chance: 0.015,
+      secretRoom: { id: 'dragon_lair', name: '보물더미 비밀방', chance: 0.02 },
+      tributeGold: 120, killGold: [320, 640],
+      desc: '유적 심층(버려진 유적지)의 전투·강적 노드마다 1.5% / 보물더미 비밀방은 유적 심층 원정당 2% 확률로 사건 노드에 추가.'
+    },
+    chimera: {
+      id: 'chimera', mid: 'm_chimera', name: '키메라', rank: '강적',
+      dungeonId: 'abandoned_lab', chance: 0.04, killGold: [0, 0],
+      desc: '버려진 연금 연구실의 전투·강적 노드마다 4% 확률로 등장.'
+    },
+    troll: {
+      id: 'troll', mid: 'm_troll', name: '트롤', rank: '강적',
+      dungeonId: 'wolf_forest', chance: 0.05, killGold: [0, 0],
+      desc: '늑대 숲의 전투·강적 노드마다 5% 확률로 등장.'
+    }
+  };
+  DATA.rareEncounterList = ['dragon', 'chimera', 'troll'].map(function (k) { return DATA.rareEncounters[k]; });
+  DATA.dragonRule = { fightDc: 12, tributeDc: 10, fleeDc: 11, tributeItemDcPenalty: 2, tributeLowGoldDcPenalty: 3, tributeShortGold: 60 };
 
   // 몬스터 개성 4유형
   DATA.personalities = {
@@ -635,6 +668,15 @@
       events: ['e_altar', 'e_library', 'e_library', 'e_lockbox', 'e_chest', 'e_shrine', 'e_undead'],
       materials: ['m_page', 'm_relic', 'm_crystal', 'm_essence'], gold: [80, 120], loot: ['w_staff_c', 'w_mace_holy_c', 'a_cloth_d', 'w_sword_flame_d', 'acc_rune_compass'],
       mimic: true, theme: 'library'
+    },
+    {
+      id: 'abandoned_lab', name: '버려진 연금 연구실', tier: 3, dark: true,
+      desc: '폐쇄된 연금술사의 연구실. 깨진 유리병과 약물 냄새가 가득하고, 사라진 주인의 실험이 아직도 돌아가고 있다.',
+      segments: 8, segTime: 32000,
+      monsters: ['m_gear_mouse', 'm_jar_bat', 'm_ink_copier', 'm_static_imp', 'm_potion_golem'], strong: ['m_potion_golem', 'm_static_imp'], boss: 'm_potion_golem', bossChance: 0.85,
+      events: ['e_lockbox', 'e_trap', 'e_chest', 'e_path', 'e_library', 'e_shrine', 'e_dark'],
+      materials: ['m_essence', 'm_poison_herb', 'm_rare_herb', 'm_ore'], gold: [70, 110], loot: ['a_cloth_d', 'w_dagger_frost_d', 'w_staff_c', 'acc_judge_c', 'w_dagger_e'],
+      mimic: true, theme: 'lab'
     },
     {
       id: 'kings_tomb', name: '잊힌 왕의 지하 묘지', tier: 4, dark: true,
@@ -781,6 +823,64 @@
   DATA.eventMap = {};
   DATA.events.forEach(function (e) { DATA.eventMap[e.id] = e; });
 
+  /* ---------- 9-b. 제3자(방관자) 개입 — 탐험 중 확정 선택 갈림길 (v1.3.0) ----------
+   * 지휘관처럼 턴을 조작하는 것이 아니라, 관객(제3자)이 갈림길 · 야영 · 비밀문에서
+   * '어느 쪽으로 갈지'만 골라 주는 확정 선택. 주사위 판정이 없고 고른 대로 확정 이동한다.
+   * auto: true 인 선택지가 방치(AFK) 시 기본 선택(안전)이다.
+   * effect: goldBase/goldPerTier = goldBase + goldPerTier*tier 확정 골드, mat = 재료 개수,
+   *         healPct/clearStatus = 회복, hurtPct = 파티 전원 체력 소모, delayNext = 다음 이동 지연(1구간),
+   *         skipNextTravel = 다음 이동 1구간 건너뜀 */
+  DATA.crossroads = [
+    {
+      id: 'cr_route', icon: '🛤️', title: '갈림길 — 안전한 길 vs 보물방',
+      desc: '길이 둘로 갈린다. 한쪽은 안개가 옅은 안전한 우회로, 다른 쪽은 발자국이 이어지는 위험한 지름길. 저 끝에 보물방이 있을지도 모른다.',
+      options: [
+        { id: 'safe', label: '① 안전한 우회로로 간다', auto: true, tags: ['path', 'scout'], desc: '확정: 피해 없이 다음 구역으로 (방치 시 기본 선택)', effect: { text: '파티는 안개가 옅은 우회로를 따라 조용히 다음 구역으로 향했다.' } },
+        { id: 'risky', label: '② 위험한 지름길 — 보물방을 노린다', tags: ['path', 'chest'], desc: '확정: 보물방 보상(골드 + 재료 1개), 대신 파티 전원 체력 5% 소모', effect: { text: '삐걱대는 문을 밀고 들어간 보물방! 쌓인 궤짝을 뒤져 쓸 만한 것을 챙겼지만, 무너지는 천장을 뚫고 나오느라 모두가 상처를 입었다.', goldBase: 10, goldPerTier: 10, mat: 1, hurtPct: 0.05 } }
+      ]
+    },
+    {
+      id: 'cr_camp', icon: '🔥', title: '야영지 — 야영 휴식 vs 강행군',
+      desc: '잠시 쉬어 갈 만한 동굴 입구가 보인다. 불을 피워 쉬면 상처가 낫겠지만, 그만큼 발걸음이 늦어진다.',
+      options: [
+        { id: 'rest', label: '① 야영하며 쉰다', auto: true, tags: ['camp'], desc: '확정: 파티 전원 체력 25% 회복 · 상태이상 해소, 대신 다음 이동 1구간 지연 (방치 시 기본 선택)', effect: { text: '모닥불을 피우고 상처를 돌보았다. 파티 전원의 체력이 크게 회복되었다.', healPct: 0.25, clearStatus: true, delayNext: true } },
+        { id: 'push', label: '② 강행군한다', tags: ['camp', 'path'], desc: '확정: 다음 이동 1구간을 건너뛴다(시간 절약), 대신 파티 전원 체력 8% 소모', effect: { text: '숨을 몰아쉬며 지름길을 밀어붙였다. 지친 기색이 역력하지만 한 구간을 통째로 건너뛰었다.', hurtPct: 0.08, skipNextTravel: true } }
+      ]
+    },
+    {
+      id: 'cr_secret', icon: '🚪', title: '비밀문 — 조사 vs 지나치기',
+      desc: '벽 틈에 수상한 철문이 보인다. 오래된 자물쇠와 희미한 룬. 방치하면 그냥 지나친다.',
+      options: [
+        { id: 'skip', label: '① 그냥 지나친다', auto: true, tags: ['path'], desc: '확정: 아무 일 없이 다음 구역으로 (방치 시 기본 선택)', effect: { text: '비밀문은 뒤로하고 길을 재촉했다.' } },
+        { id: 'inspect', label: '② 비밀문을 조사한다', tags: ['secret', 'chest'], desc: '확정: 숨겨진 금고 보상(골드 + 재료 1개), 대신 함정으로 파티 전원 체력 4% 소모', effect: { text: '철문을 비틀어 열자 숨겨진 금고가 드러났다! 안의 물건을 챙기는 순간 바닥 함정이 튀어 올랐다.', goldBase: 12, goldPerTier: 12, mat: 1, hurtPct: 0.04 } }
+      ]
+    }
+  ];
+  DATA.crossroadMap = {};
+  DATA.crossroads.forEach(function (c) { DATA.crossroadMap[c.id] = c; });
+
+  /* ---------- 9-c. 제3자(방관자) 개입 — 전투 중 1회성 「방관자의 한마디」 ----------
+   * 전투당 signalsPerBattle 회, 쿨다운 signalCooldownMs. 성공 확률 signalSuccess ± 판단력 보정.
+   * 성공 시 signalRounds 턴 동안 소폭 버프, 실패 시 말풍선으로 가볍게 튕기는 연출만(큰 페널티 없음). */
+  DATA.bystander = {
+    signalsPerBattle: 2,
+    signalCooldownMs: 3200,
+    signalSuccess: 0.70,
+    signalRounds: 2,
+    autoWaitMs: 12000,
+    dragonWaitMs: 15000,
+    potionHealPct: 0.40,
+    cowardBubbleChance: 0.25,
+    signals: {
+      cheer: { id: 'cheer', name: '격려', icon: '📣', desc: '공격력 +15% · 치명타 +10%p (2턴)',
+        successText: '관객석에서 외친다 — "할 수 있어! 밀어붙여!" 파티의 사기가 치솟는다. (공격력 ↑ · 치명타 ↑)', failText: '격려의 외침이 전장에 묻혀 버렸다. 파티는 잠깐 고개만 갸웃했다.' },
+      warn: { id: 'warn', name: '경고', icon: '⚠️', desc: '받는 피해 −20% · 적 명중 −10% (2턴)',
+        successText: '관객석에서 외친다 — "뒤! 왼쪽을 조심해!" 파티가 자세를 낮추고 방어에 집중한다. (방어 ↑ · 회피 ↑)', failText: '경고가 너무 늦게 닿았다. 파티는 무슨 소리인지 잠깐 흘겨보았다.' },
+      calm: { id: 'calm', name: '진정해', icon: '🧘', desc: '사기 저하 해제 · 명중 +10% · 기질 폭주 억제 (2턴)',
+        successText: '관객석에서 나직이 말한다 — "진정해, 숨 고르고." 파티가 침착을 되찾는다. (사기 회복 · 명중 ↑ · 기질 폭주 억제)', failText: '"진정해"라는 말이 오히려 신경을 건드렸다. 파티가 잠깐 짜증 난 표정을 지었다.' }
+    }
+  };
+
   /* ---------- 10. 의뢰서 템플릿 ---------- */
   DATA.quests = [
     { id: 'q_herb', title: '약초 채집 의뢰', dungeonId: 'herb_field', type: '의뢰', tier: 1, risk: 1,
@@ -819,6 +919,12 @@
     { id: 'q_mine_relic', title: '광산의 숨겨진 금고', dungeonId: 'old_mine', type: '던전', tier: 3, risk: 3,
       desc: '갱도 벽 뒤에 잠긴 금고가 있다는 이야기. 유물을 회수해 오자.',
       hint: '도굴꾼 · 도적 유리', objective: { type: 'investigate', count: 1, label: '금고 · 유물 조사' }, rewardText: '유물 파편 + 골드 600~1,000G', gold: [600, 1000] },
+    { id: 'q_lab_survey', title: '버려진 연금 연구실 조사', dungeonId: 'abandoned_lab', type: '던전', tier: 3, risk: 3,
+      desc: '폐쇄된 연금 연구실에서 사라진 연구 노트를 찾아 오자. 어딘가에서 합성수가 돌아다닌다는 소문이 있다.',
+      hint: '학자 · 연금술사 유리', objective: { type: 'investigate', count: 2, label: '연구 노트 조사' }, rewardText: '연금 재료 · 희귀 약초 + 골드 650~1,150G', gold: [650, 1150] },
+    { id: 'q_lab_chimera', title: '합성수 키메라의 흔적', dungeonId: 'abandoned_lab', type: '던전', tier: 3, risk: 3,
+      desc: '연구실 깊은 곳에서 사자 · 염소 · 용이 뒤섞인 합성수 키메라가 목격됐다. 희귀 조우를 물리치고 실험을 멈춰라.',
+      hint: '전투직 · 속성 인챈트 무기 유리', objective: { type: 'subdue', count: 1, target: '키메라', label: '키메라 토벌' }, rewardText: '희귀 재료 + 골드 700~1,200G + C급 장비', gold: [700, 1200] },
     { id: 'q_tomb_clear', title: '잊힌 왕의 지하 묘지', dungeonId: 'kings_tomb', type: '모험', tier: 4, risk: 4,
       desc: '잊힌 왕의 묘지를 끝까지 탐험하고 왕의 유물을 가져와라. 리치와 언데드 군단이 기다린다.',
       hint: '고등급 4인 · 성기사 · 성직자 유리', objective: { type: 'clear', count: 1, label: '묘지 최심부 도달' }, rewardText: '최고급 장비 · 전설 재료 + 골드 1,800G 이상', gold: [1800, 2600] },
@@ -871,7 +977,13 @@
     victory: ['우리가 이겼다!', '해냈어!'],
     books: ['방랑자가 내용을 이해하지 못했다.', '서재의 지식이 파문처럼 스쳤다!'],
     proud: ['됐다, 돌아가자!', '목표 달성!'],
-    escapeFail: ['놓쳤다!', '길이 막혔어!']
+    escapeFail: ['놓쳤다!', '길이 막혔어!'],
+    bystanderFail: ['…뭐? 지금 집중 중이야!', '갑자기 웬 소리야!', '지금 장난칠 때야?', '흥, 말이나 걸어 보시지.'],
+    bystanderCheer: ['좋아, 간다!', '누가 보는 앞에서 지진 않아!', '한 방 더 가자!'],
+    bystanderWarn: ['…뒤를 조심해!', '알겠어, 방어에 집중할게!'],
+    bystanderCalm: ['후우… 호흡을 가다듬자.', '진정… 진정하자.'],
+    cowardPotion: ['으앗… 이거 괜찮은 거지?', '먹어… 먹으면 도망칠 힘은 나겠지?'],
+    cowardSmoke: ['빨리! 연막 탈출!', '살았다…!']
   };
 
   // 조회용 맵 (테스트·UI 편의)

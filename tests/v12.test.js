@@ -24,6 +24,9 @@ var BG = ['bg_title', 'bg_tavern', 'bg_field', 'bg_indoor', 'bg_forest', 'bg_cam
 var J = ['j_wanderer', 'j_swordsman', 'j_guardian', 'j_paladin', 'j_berserker', 'j_lancer', 'j_spellsword', 'j_monk', 'j_noble', 'j_archer', 'j_gunner', 'j_rogue', 'j_assassin', 'j_acrobat', 'j_raider', 'j_mage', 'j_summoner', 'j_necromancer', 'j_cleric', 'j_druid', 'j_herbalist', 'j_bard', 'j_gambler', 'j_alchemist', 'j_artificer', 'j_scholar', 'j_merchant', 'j_blacksmith', 'j_cook', 'j_tactician'];
 var M = ['m_slime', 'm_mushroom', 'm_crow', 'm_rat', 'm_bat', 'm_steel_claw', 'm_moss_golem', 'm_potion_golem', 'm_gate_golem', 'm_wolf', 'm_alpha_wolf', 'm_goblin', 'm_goblin_shaman', 'm_orc', 'm_harpy', 'm_grok', 'm_toad', 'm_siren', 'm_spider', 'm_wraith', 'm_ink_copier', 'm_candle_ghoul', 'm_static_imp', 'm_mimic', 'm_skeleton', 'm_mummy', 'm_lich', 'm_hollow_sentry', 'm_gargoyle', 'm_mirror_crawler', 'm_eclipse_herald', 'm_gloom_lord', 'm_rift_watcher', 'm_chest'];
 var EXPECT = BG.concat(J, M);
+// v1.3.0 에서 추가된 신규 15장 (이 파일은 v1.2.0 75장이 그대로 남아 있는지만 검증)
+var V13_NEW = ['m_moss_slime', 'm_gear_mouse', 'm_jar_bat', 'm_shadow_bat', 'm_moth_swarm', 'm_stone_golem', 'm_thorn_goblin',
+  'm_gear_wraith', 'm_void_scribe', 'm_shield_skeleton', 'm_bone_dog', 'm_dragon', 'm_chimera', 'm_troll', 'bg_lab'];
 
 // v1.1.0 에서 쓰던 75장 WebP 의 SHA-256 (단 1장도 남아 있지 않은지 대조)
 var V11_SHA = {
@@ -134,10 +137,10 @@ var ART_SET = new Set(ART_FILES);
  * 1. 버전 · 릴리스 산출물
  * ========================================================= */
 test('v1.2.0 버전: 데이터 · 빌드 설정 · README · 릴리스 노트', function () {
-  eq(DATA.app.version, '1.2.0', 'DATA.app.version');
+  eq(DATA.app.version, '1.3.0', 'DATA.app.version (v1.2.0 이후 상위 버전)');
   var gradle = fs.readFileSync(path.join(ROOT, 'app', 'build.gradle'), 'utf8');
-  ok(/versionName\s+'1\.2\.0'/.test(gradle), 'build.gradle versionName 1.2.0');
-  ok(/versionCode\s+3\b/.test(gradle), 'build.gradle versionCode 3');
+  ok(/versionName\s+'1\.3\.0'/.test(gradle), 'build.gradle versionName 1.3.0');
+  ok(/versionCode\s+4\b/.test(gradle), 'build.gradle versionCode 4');
   var readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
   ok(readme.indexOf('v1.2.0') >= 0, 'README 에 v1.2.0 표기');
   ok(readme.indexOf('little-pocket-fantasy-v1.2.0.apk') >= 0, 'README 에 v1.2.0 APK 파일명');
@@ -154,9 +157,9 @@ test('v1.2.0 일러스트: 75장 전부 존재하고 v1.1.0 과 파일명이 1:1
   eq(new Set(EXPECT).size, 75, '중복 없는 75종');
   var missing = EXPECT.filter(function (n) { return !ART_SET.has(n); });
   eq(missing.length, 0, '누락된 일러스트: ' + missing.join(','));
-  var extra = ART_FILES.filter(function (n) { return EXPECT.indexOf(n) < 0; });
-  eq(extra.length, 0, '매핑에 없는 잔여 파일: ' + extra.join(','));
-  eq(ART_FILES.length, 75, 'art 폴더 WebP 파일 수');
+  var extra = ART_FILES.filter(function (n) { return EXPECT.indexOf(n) < 0 && V13_NEW.indexOf(n) < 0; });
+  eq(extra.length, 0, 'v1.2.0 · v1.3.0 목록에 없는 잔여 파일: ' + extra.join(','));
+  eq(ART_FILES.length, 75 + V13_NEW.length, 'art 폴더 WebP 파일 수 (v1.2.0 75 + v1.3.0 15 = 90)');
   eq(BG.length, 11, '배경 11'); eq(J.length, 30, '직종 30'); eq(M.length, 34, '몬스터/보스/기믹 34');
 });
 
@@ -193,14 +196,14 @@ test('v1.2.0 일러스트: v1.1.0 그림 75장과 단 1장도 동일하지 않�
 /* =========================================================
  * 4. 매핑 무결성 (코드 · 데이터 · CSS)
  * ========================================================= */
-test('v1.2.0 매핑: 직종 45종 · 몬스터 44종 · 던전 9곳 · 타이틀/엠블럼/상자가 모두 실존 파일을 가리킴', function () {
+test('v1.2.0 매핑: 직종 45종 · 몬스터 47종 · 던전 10곳 · 타이틀/엠블럼/상자가 모두 실존 파일을 가리킴', function () {
   DATA.jobs.forEach(function (j) { ok(ART_SET.has(j.art), j.name + ' 직종 art: ' + j.art); });
   DATA.monsters.forEach(function (m) { ok(ART_SET.has(m.art), m.name + ' 몬스터 art: ' + m.art); });
   DATA.dungeons.forEach(function (d) {
     var key = DATA.artThemes[d.theme];
     ok(key && ART_SET.has(key), d.name + ' 테마 배경: ' + key);
   });
-  eq(Object.keys(DATA.artThemes).length, 11, '배경 테마 11종');
+  eq(Object.keys(DATA.artThemes).length, 12, '배경 테마 12종 (v1.3.0 연구실 추가)');
   Object.keys(DATA.artThemes).forEach(function (k) { ok(ART_SET.has(DATA.artThemes[k]), 'artThemes.' + k + ' → ' + DATA.artThemes[k]); });
   ['title', 'emblem', 'chest'].forEach(function (k) { ok(ART_SET.has(DATA.artSpecial[k]), 'artSpecial.' + k + ' → ' + DATA.artSpecial[k]); });
   eq(DATA.artSpecial.emblem, 'j_wanderer', '타이틀 엠블럼 = 방랑자');

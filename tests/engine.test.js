@@ -144,19 +144,24 @@ test('데이터: 몬스터 개성 4유형 · 무리 · 소환사 · 망령 · �
   ok(DATA.monsters.some(function (m) { return m.summoner; }), '소환사');
   ok(DATA.monsters.some(function (m) { return m.wraith; }), '망령');
   ok(DATA.monsters.some(function (m) { return m.mimic; }), '미믹');
-  // 모든 몬스터가 던전에서 최소 1회 등장
+  // 모든 몬스터가 던전에서 최소 1회 등장 (v1.3.0 희귀 조우 3종은 일반 몬스터 풀에 넣지 않고 DATA.rareEncounters 로만 등장)
   var used = {};
   DATA.dungeons.forEach(function (d) { d.monsters.concat(d.strong, [d.boss]).forEach(function (m) { used[m] = true; }); });
-  DATA.monsters.forEach(function (m) { if (m.mimic) return; ok(used[m.id], m.id + ' 미등장'); });
+  DATA.monsters.forEach(function (m) {
+    if (m.mimic) return;
+    if (m.rare) { ok(!used[m.id], m.id + ' 희귀 조우는 일반 몬스터 풀에 넣지 않음'); ok(DATA.rareEncounters[m.rare] && DATA.rareEncounters[m.rare].mid === m.id, m.id + ' 희귀 조우 규칙'); return; }
+    ok(used[m.id], m.id + ' 미등장');
+  });
+  eq(DATA.monsters.length, 47, '몬스터 47종 (기존 44 + 희귀 조우 3)');
 });
 
-test('데이터: 던전 9곳 4단계 라인업 · 미믹은 중급(D급) 이상만', function () {
-  eq(DATA.dungeons.length, 9, '던전 수');
+test('데이터: 던전 10곳 4단계 라인업 · 미믹은 중급(D급) 이상만', function () {
+  eq(DATA.dungeons.length, 10, '던전 수 (+v1.3.0 버려진 연금 연구실)');
   var byTier = { 1: [], 2: [], 3: [], 4: [] };
   DATA.dungeons.forEach(function (d) { byTier[d.tier].push(d.name); ok(d.boss && DATA.monsterMap[d.boss], d.id + ' 보스'); });
   eq(byTier[1].join(','), '약초밭 외곽,버려진 창고');
   eq(byTier[2].join(','), '늑대 숲,고블린 야영지');
-  eq(byTier[3].join(','), '독안개 늪지,버려진 광산,고대 서고');
+  eq(byTier[3].join(','), '독안개 늪지,버려진 광산,고대 서고,버려진 연금 연구실');
   eq(byTier[4].join(','), '잊힌 왕의 지하 묘지,유적 심층');
   DATA.dungeons.forEach(function (d) {
     if (d.tier >= 3) ok(d.mimic === true, d.name + ' 미믹 등장');

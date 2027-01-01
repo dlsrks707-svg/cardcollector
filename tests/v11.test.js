@@ -54,7 +54,7 @@ var OLD_ART = ('aurelia azathoth baker bat bell_ringer_acolyte brennan bron bubb
  * 1. 일러스트 교체 · 매핑 무결성
  * ========================================================= */
 test('v1.1.0 데이터: 버전 · 구 일러스트 파일 0개 · 새 파일만 존재', function () {
-  eq(DATA.app.version, '1.2.0', 'versionName 1.2.0 (v1.1.0 이후 상위 버전)');
+  eq(DATA.app.version, '1.3.0', 'versionName 1.3.0 (v1.1.0 · v1.2.0 이후 상위 버전)');
   eq(OLD_ART.length, 83, '구 일러스트 목록 83종');
   var leftover = ART_FILES.filter(function (n) { return OLD_ART.indexOf(n) >= 0; });
   eq(leftover.length, 0, '구 일러스트 파일이 하나도 남아 있지 않음: ' + leftover.join(','));
@@ -250,7 +250,14 @@ test('UI v1.1.0: 선택지 확률·보정 배지 · 위험도 색 · d20 굴림 
   b.click('[data-act="accept-quest"]');
   var exp = b.App.state.expedition;
   var guard = 0;
-  while (exp.phase !== 'choice' && guard++ < 200) b.step(800);
+  while (guard++ < 800) {
+    if (exp.phase === 'choice' && exp.pending) {
+      // v1.3.0 방관자 갈림길(확정 선택 · 주사위 없음)은 건너뛰고 d20 사건/보스 선택지까지 진행
+      if (exp.pending.kind === 'crossroad') { b.q('.opt-btn').click(); continue; }
+      break;
+    }
+    b.step(800);
+  }
   eq(exp.phase, 'choice', '선택지 등장');
   ok(b.q('.opt-btn .opt-odds'), '선택지에 확률 배지');
   ok(b.q('.opt-btn .opt-odds.great'), '대성공 확률 배지');

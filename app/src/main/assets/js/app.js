@@ -13,7 +13,7 @@
 
   var App = {
     state: null, eng: null, ui: {}, timer: null, clock: function () { return Date.now(); },
-    settings: { speed: 1 }, _clock: { lastReal: null, virt: null }
+    settings: { speed: 1, bystanderAuto: true }, _clock: { lastReal: null, virt: null }
   };
   window.LPFApp = App;
 
@@ -35,6 +35,17 @@
   }
   function saveSpeed() {
     try { if (LS) LS.setItem((DATA.app && DATA.app.speedKey) || 'lpf.speed.v1', String(speed())); } catch (e) { }
+  }
+  /* v1.3.0 방관자 개입 자동 진행 토글 (기본 ON: 갈림길·드래곤 선택을 기다리지 않고 기본 선택으로 진행) */
+  function bystanderAutoOn() { return App.settings.bystanderAuto !== false; }
+  function loadBystanderAuto() {
+    try {
+      var v = LS ? LS.getItem((DATA.app && DATA.app.bystanderKey) || 'lpf.bystander.v1') : null;
+      App.settings.bystanderAuto = (v === '0') ? false : true;
+    } catch (e) { App.settings.bystanderAuto = true; }
+  }
+  function saveBystanderAuto() {
+    try { if (LS) LS.setItem((DATA.app && DATA.app.bystanderKey) || 'lpf.bystander.v1', bystanderAutoOn() ? '1' : '0'); } catch (e) { }
   }
   function vibrate(pattern) {
     try {
@@ -382,6 +393,7 @@
   function init() {
     var t = now();
     loadSpeed();
+    loadBystanderAuto();
     try { var a0 = au(); if (a0 && a0.loadSettings) a0.loadSettings(); } catch (e) { }
     var raw = null;
     try { raw = LS ? LS.getItem(SAVE_KEY) : null; } catch (e) { raw = null; }
@@ -423,7 +435,7 @@
     var t = now();
     var ui = App.ui;
     if (App.state.expedition) {
-      App.eng.tick(App.state, t);
+      App.eng.tick(App.state, t, { bystanderAuto: bystanderAutoOn() });
       try { scanFx(); } catch (e) { }
     }
     if (ui.toastUntil && t > ui.toastUntil) { ui.toast = ''; ui.toastUntil = 0; toastElHide(); }
@@ -964,6 +976,7 @@
       '<div class="right" style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;justify-content:flex-end">' +
       '<div class="et-gold">💰 ' + fmt(exp.loot.gold) + 'G</div>' +
       '<button class="btn small ' + (speed() === 2 ? 'green' : 'gray') + ' speed-btn' + (speed() === 2 ? ' on' : '') + '" data-act="speed" title="전투·이동 속도 1x/2x">⏩ ' + speed() + 'x</button>' +
+      '<button class="btn small ' + (bystanderAutoOn() ? 'green' : 'gray') + ' bs-auto-btn' + (bystanderAutoOn() ? ' on' : '') + '" data-act="bystander-auto" title="갈림길·드래곤 선택을 기다리지 않고 기본 선택으로 자동 진행">🧿 자동 ' + (bystanderAutoOn() ? 'ON' : 'OFF') + '</button>' +
       soundToggleButtons() +
       '<button class="btn small ' + (exp.objective.done ? 'green' : 'gray') + '" data-act="return-home">' + (exp.objective.done ? '🏳️ 귀환 (100%)' : '🏳️ 중도 귀환 (65%)') + '</button></div></div>';
 
@@ -1024,7 +1037,7 @@
     h += '</div>';
 
     // ③ 파티원 카드
-    var selectable = exp.phase === 'choice' && exp.pending && exp.pending.kind !== 'mimic';
+    var selectable = exp.phase === 'choice' && exp.pending && exp.pending.kind !== 'mimic' && exp.pending.kind !== 'crossroad';
     h += '<div class="exp-party">';
     exp.members.forEach(function (m) {
       var ratio = Math.max(0, Math.min(1, m.hp / m.maxHp));
@@ -1052,19 +1065,35 @@
     h += '<div class="exp-bottom">';
     if (exp.phase === 'choice' && exp.pending) {
       var pend = exp.pending;
-      h += '<div class="eb-prompt">' + (pend.kind === 'mimic' ? '<img class="eb-art" src="' + art((DATA.artSpecial && DATA.artSpecial.chest) || 'm_chest') + '" alt="">' : '') +
-        '<span>' + esc(pend.title) + '</span><div class="eb-desc">' + esc(pend.desc || '') + '</div></div>';
-      if (pend.kind !== 'mimic') {
+      var isCR = pend.kind === 'crossroad';
+      var isDragon = pend.kind === 'dragon';
+      var promptArt = pend.kind === 'mimic' ? ((DATA.artSpecial && DATA.artSpecial.chest) || 'm_chest') : (pend.art || null);
+      h += '<div class="eb-prompt' + ((isCR || isDragon) ? ' bystander-prompt' : '') + '">' + (promptArt ? '<img class="eb-art" src="' + art(promptArt) + '" alt="">' : '') +
+        '<span>' + esc(pend.title) + '</span>' +
+        ((isCR || isDragon) ? '<div class="eb-tag">🧿 제3자(방관자) 개입 · ' + (isCR ? '확정 선택 (주사위 없음)' : (pend.source === 'lair' ? '보물더미 비밀방 · d20 판정' : '재해급 희귀 조우 · d20 판정')) + '</div>' : '') +
+        '<div class="eb-desc">' + esc(pend.desc || '') + '</div></div>';
+      if (pend.autoAt) {
+        if (bystanderAutoOn()) {
+          var waitLeft = Math.max(0, Math.ceil((pend.autoAt - t) / 1000));
+          h += '<div class="eb-auto-note">⏳ ' + waitLeft + '초 뒤 기본 선택으로 자동 진행 <button class="btn small gray" data-act="bystander-auto">자동 끄기</button></div>';
+        } else {
+          h += '<div class="eb-auto-note off">🧿 방관자 자동 OFF — 직접 고를 때까지 기다립니다. <button class="btn small gray" data-act="bystander-auto">자동 켜기</button></div>';
+        }
+      }
+      if (isCR) {
+        h += '<div class="eb-assignee cr-note">🧿 방관자 확정 선택 — 주사위 없이 고른 대로 확정 이동합니다.<span class="muted">방치하면 안전한 기본 선택</span></div>';
+      } else if (pend.kind !== 'mimic') {
         var sel = null;
         exp.members.forEach(function (m) { if (m.id === ui.assign) sel = m; });
         h += '<div class="eb-assignee">담당: <b>' + (sel ? esc(sel.name) + ' (' + esc(sel.jobName) + ')' : '미지정 — 자동으로 최적 담당') + '</b><span class="muted">파티 카드를 탭해 지정</span></div>';
       }
       pend.options.forEach(function (o) {
         var sub = '';
-        if (o.stat !== 'none') {
-          sub = 'DC ' + o.dc + ' · ' + (o.available ? esc(o.accessText || '전용 장신구로 확정 성공') : 'd20 + 스탯·직종·기질 보정');
+        if (isCR) sub = esc(o.desc || '');
+        else if (o.stat !== 'none') {
+          sub = 'DC ' + o.dc + ' · ' + (o.desc ? esc(o.desc) : ((o.access && o.available) ? esc(o.accessText || '전용 장신구로 확정 성공') : 'd20 + 스탯·직종·기질 보정'));
         }
-        var odds = optionOdds(exp, pend, o);
+        var odds = isCR ? null : optionOdds(exp, pend, o);
         var row = '';
         if (odds) {
           row += '<span class="opt-odds ' + odds.cls + '">🎯 ' + esc(odds.text) + '</span>';
@@ -1072,7 +1101,8 @@
           if (odds.member) row += '<span class="opt-odds tag">' + esc(odds.member) + ' 보정 ' + (odds.mod >= 0 ? '+' : '') + odds.mod + '</span>';
         }
         var riskCls = odds ? (odds.cls === '' ? ' risk-low' : odds.cls === 'low' ? ' risk-high' : ' risk-mid') : '';
-        h += '<button class="opt-btn' + (o.available ? ' access' : '') + riskCls + '" data-act="choose-opt" data-id="' + o.id + '">' + esc(o.label) +
+        h += '<button class="opt-btn' + ((o.access && o.available) ? ' access' : '') + riskCls + (isCR ? ' cr-opt' + (o.auto ? ' auto-opt' : '') : '') + '" data-act="choose-opt" data-id="' + o.id + '">' + esc(o.label) +
+          (isCR && o.auto ? '<span class="opt-tag auto">방치 기본</span>' : '') +
           (sub || row ? '<span class="opt-row">' + (sub ? '<span class="opt-sub">' + sub + '</span>' : '') + row + '</span>' : '') + '</button>';
       });
       h += renderRoll(exp.lastRoll);
@@ -1084,9 +1114,33 @@
         if (pm) pm.consumables.forEach(function (c) { if (c === 'c_smokebomb') smokeCount++; });
       });
       h += '<div class="exp-hint">⚔️ 전투 자동 진행 중… ' + (exp.battle.round > 0 ? exp.battle.round + '턴' : '개시') + (exp.battle.groupType ? ' · ' + ({ goblin: '고블린 무리', wolf: '늑대 무리', raider: '약탈자 무리' }[exp.battle.groupType]) : '') + '</div>';
+      // v1.3.0 제3자(방관자) 개입 — 전투 중 1회성 「방관자의 한마디」 (격려 / 경고 / 진정해)
+      var bst = DATA.bystander || { signalsPerBattle: 2, signalCooldownMs: 3200, signals: {} };
+      var sg = exp.battle.signals || { left: bst.signalsPerBattle, cdUntil: 0, buffs: {} };
+      var sigDefs = bst.signals || {};
+      var cdLeft = Math.max(0, (sg.cdUntil || 0) - t);
+      var sigBuffTxt = [];
+      Object.keys(sigDefs).forEach(function (k) {
+        if (sg.buffs && sg.buffs[k] !== undefined && (exp.battle.round || 0) <= sg.buffs[k]) {
+          sigBuffTxt.push(sigDefs[k].icon + ' ' + sigDefs[k].name + ' ' + Math.max(1, sg.buffs[k] - (exp.battle.round || 0)) + '턴');
+        }
+      });
+      h += '<div class="bystander-bar"><div class="bb-title">🧿 방관자의 한마디 <span class="bb-left">' + (sg.left || 0) + '/' + bst.signalsPerBattle + '회' + (cdLeft > 0 ? ' · 쿨다운 ' + Math.ceil(cdLeft / 1000) + '초' : '') + '</span></div>' +
+        (sigBuffTxt.length ? '<div class="sig-buffs">' + sigBuffTxt.map(function (x) { return '<span class="sig-buff">' + esc(x) + '</span>'; }).join('') + '</div>' : '') +
+        '<div class="sig-row">' + Object.keys(sigDefs).map(function (k) {
+          var sd = sigDefs[k]; var dis = (sg.left || 0) <= 0 || cdLeft > 0;
+          return '<button class="btn small sig-btn sig-' + k + '" data-act="bystander-signal" data-id="' + k + '"' + (dis ? ' disabled' : '') + ' title="' + esc(sd.desc) + '">' + sd.icon + ' ' + esc(sd.name) + '</button>';
+        }).join('') + '</div>' +
+        '<div class="sig-desc">' + Object.keys(sigDefs).map(function (k) { return sigDefs[k].icon + ' ' + sigDefs[k].name + ' = ' + sigDefs[k].desc; }).join(' · ') + ' (성공 확률 ' + Math.round((e.signalChance ? e.signalChance(exp) : 0.7) * 100) + '%)</div></div>';
+      var potionCount = e.bagCount(s, 'c_potion');
+      exp.members.forEach(function (m) {
+        var pm = e.findMember(s, m.id);
+        if (pm) pm.consumables.forEach(function (c) { if (c === 'c_potion') potionCount++; });
+      });
       h += '<div class="exp-battle-actions">' +
         '<button class="btn blue" data-act="escape">🏃 도주 시도 <small>(' + escP + '%)</small></button>' +
-        '<button class="btn red" data-act="smoke"' + (smokeCount > 0 ? '' : ' disabled') + '>💨 연막탄 <small>(80% · ' + smokeCount + '개)</small></button></div>';
+        '<button class="btn red" data-act="smoke"' + (smokeCount > 0 ? '' : ' disabled') + '>💨 연막탄 제안 <small>(80% · ' + smokeCount + '개)</small></button>' +
+        '<button class="btn green" data-act="suggest-potion"' + (potionCount > 0 ? '' : ' disabled') + '>🧪 물약 제안 <small>(' + potionCount + '개)</small></button></div>';
       h += renderRoll(exp.lastRoll);
     } else {
       var node2 = exp.nodes[exp.idx];
@@ -1211,6 +1265,20 @@
         scanFx();
         if (!s.expedition) checkResultPopup();
         save(); render(); break;
+      case 'bystander-signal':
+        res = e.bystanderSignal(s, id, t);
+        if (!res.ok) toast(res.msg || '지금은 보낼 수 없습니다.');
+        else { sfx(res.success ? 'great' : 'fail'); if (res.success) vibrate(20); }
+        scanFx(); save(); render(); break;
+      case 'suggest-potion':
+        res = e.suggestPotion(s, t);
+        if (!res.ok) toast(res.msg || '제안할 수 없습니다.');
+        else if (res.refused) { toast(res.target + '이(가) 물약 제안을 거부했습니다.'); sfx('fail'); }
+        else { sfx('heal'); toast(res.target + '에게 물약 제안 (+' + res.healed + ' HP)'); }
+        scanFx(); save(); render(); break;
+      case 'bystander-auto':
+        App.settings.bystanderAuto = !bystanderAutoOn();
+        saveBystanderAuto(); sfx('tab'); toast('방관자 자동 선택 ' + (bystanderAutoOn() ? 'ON' : 'OFF')); render(); break;
       case 'choose-opt':
         res = e.choose(s, id, ui.assign, t);
         if (!res.ok) toast(res.msg || '선택할 수 없습니다.');

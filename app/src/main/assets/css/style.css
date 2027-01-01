@@ -562,3 +562,26 @@ details.codex summary { font-weight: 800; cursor: pointer; }
 /* 미믹 3선택지 카드의 보물상자 일러스트 */
 .eb-prompt .eb-art { float: left; width: 46px; height: 54px; margin: 0 8px 2px 0; border: 2px solid #0c0704; border-radius: 8px; object-fit: cover; box-shadow: 0 2px 0 rgba(0,0,0,.4); }
 .eb-prompt::after { content: ""; display: block; clear: both; }
+
+/* ---------- v1.3.0 제3자(방관자) 개입 — 갈림길 확정 선택 · 방관자의 한마디 ---------- */
+.bs-auto-btn.on { background: linear-gradient(180deg, #b98cff, #8a4de0); color: #fff; }
+.exp-bottom .eb-prompt.bystander-prompt { border-color: #b98cff; background: linear-gradient(180deg, #33184d, #24103a); box-shadow: 0 0 0 2px rgba(185,140,255,.25) inset; }
+.eb-prompt .eb-tag { display: inline-block; margin-top: 3px; padding: 1px 8px; border-radius: 999px; border: 2px solid #b98cff; background: #4b2a7a; color: #f0e2ff; font-size: 10px; font-weight: 800; }
+.eb-auto-note { font-size: 10.5px; color: #e6d4ff; background: #2a1745; border: 2px dashed #8a5cd6; border-radius: 10px; padding: 5px 8px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.eb-auto-note.off { color: #d7bc95; background: #2a1a0f; border-color: #6d5436; }
+.opt-btn.cr-opt { background: linear-gradient(180deg, #f3e8ff, #cbb0f2); border-color: #2a1240; box-shadow: 0 3px 0 #2a1240; }
+.opt-btn.cr-opt.auto-opt { background: linear-gradient(180deg, #e8ffdd, #b6e8a6); }
+.opt-btn.cr-opt .opt-tag.auto { display: inline-block; margin-left: 5px; padding: 0 6px; border-radius: 999px; border: 1.5px solid #241409; background: #241409; color: #ffe9b5; font-size: 9px; font-weight: 800; vertical-align: middle; }
+.bystander-bar { background: linear-gradient(180deg, #2a1745, #1c0f30); border: 2px solid #8a5cd6; border-radius: 12px; padding: 6px 8px; margin-bottom: 6px; }
+.bystander-bar .bb-title { font-size: 12px; font-weight: 900; color: #e9d7ff; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.bystander-bar .bb-left { font-size: 10px; font-weight: 700; color: #c7ab85; }
+.bystander-bar .sig-buffs { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
+.bystander-bar .sig-buff { display: inline-block; padding: 1px 7px; border-radius: 999px; border: 2px solid #ffd23f; background: #4b2a7a; color: #ffe9b5; font-size: 10px; font-weight: 800; }
+.bystander-bar .sig-row { display: flex; gap: 5px; margin-top: 5px; }
+.bystander-bar .sig-btn { flex: 1; border-width: 2px; box-shadow: 0 2px 0 #0c0704; }
+.bystander-bar .sig-btn.sig-cheer { background: linear-gradient(180deg, #ffd06b, #ff9a2e); }
+.bystander-bar .sig-btn.sig-warn { background: linear-gradient(180deg, #ffe08a, #f2c14e); }
+.bystander-bar .sig-btn.sig-calm { background: linear-gradient(180deg, #9fe0ff, #4aa8e0); }
+.bystander-bar .sig-btn.sig-great { background: linear-gradient(180deg, #d6b3ff, #9a4dff); color: #fff; }
+.bystander-bar .sig-btn:disabled { opacity: .35; filter: grayscale(.6); }
+.bystander-bar .sig-desc { font-size: 9.5px; color: #b9a3d6; margin-top: 4px; line-height: 1.45; }
