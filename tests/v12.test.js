@@ -137,10 +137,10 @@ var ART_SET = new Set(ART_FILES);
  * 1. 버전 · 릴리스 산출물
  * ========================================================= */
 test('v1.2.0 버전: 데이터 · 빌드 설정 · README · 릴리스 노트', function () {
-  eq(DATA.app.version, '1.3.0', 'DATA.app.version (v1.2.0 이후 상위 버전)');
+  eq(DATA.app.version, '1.3.1', 'DATA.app.version (v1.2.0 이후 상위 버전)');
   var gradle = fs.readFileSync(path.join(ROOT, 'app', 'build.gradle'), 'utf8');
-  ok(/versionName\s+'1\.3\.0'/.test(gradle), 'build.gradle versionName 1.3.0');
-  ok(/versionCode\s+4\b/.test(gradle), 'build.gradle versionCode 4');
+  ok(/versionName\s+'1\.3\.1'/.test(gradle), 'build.gradle versionName 1.3.1');
+  ok(/versionCode\s+5\b/.test(gradle), 'build.gradle versionCode 5');
   var readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
   ok(readme.indexOf('v1.2.0') >= 0, 'README 에 v1.2.0 표기');
   ok(readme.indexOf('little-pocket-fantasy-v1.2.0.apk') >= 0, 'README 에 v1.2.0 APK 파일명');

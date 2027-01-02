@@ -13,7 +13,7 @@
 
   DATA.app = {
     name: '리틀 포켓 판타지',
-    version: '1.3.0',
+    version: '1.3.1',
     saveKey: 'lpf.save.v1',
     speedKey: 'lpf.speed.v1',
     bystanderKey: 'lpf.bystander.v1',

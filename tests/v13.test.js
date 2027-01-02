@@ -113,10 +113,10 @@ function lastLogs(exp, n) {
  * 1. 버전 · 문서
  * ========================================================= */
 test('v1.3.0 버전·문서: 데이터 · 빌드 설정 · README · 릴리스 노트 · 기획서 v2.3', function () {
-  eq(DATA.app.version, '1.3.0', 'DATA.app.version');
+  eq(DATA.app.version, '1.3.1', 'DATA.app.version (v1.3.1 패치 반영)');
   var gradle = fs.readFileSync(path.join(ROOT, 'app', 'build.gradle'), 'utf8');
-  ok(/versionName\s+'1\.3\.0'/.test(gradle), 'build.gradle versionName 1.3.0');
-  ok(/versionCode\s+4\b/.test(gradle), 'build.gradle versionCode 4');
+  ok(/versionName\s+'1\.3\.1'/.test(gradle), 'build.gradle versionName 1.3.1');
+  ok(/versionCode\s+5\b/.test(gradle), 'build.gradle versionCode 5');
   var readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
   ok(readme.indexOf('v1.3.0') >= 0, 'README 에 v1.3.0 표기');
   ok(readme.indexOf('little-pocket-fantasy-v1.3.0.apk') >= 0, 'README 에 v1.3.0 APK 파일명');

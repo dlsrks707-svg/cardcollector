@@ -1,15 +1,15 @@
-# 🎮 리틀 포켓 판타지 (Little Pocket Fantasy) v1.3.0
+# 🎮 리틀 포켓 판타지 (Little Pocket Fantasy) v1.3.1
 
 **AFK 방치형 × 캐릭터 카드 × 라이트 TRPG** — 작은 가죽 주머니 하나로 떠나는 모험.
-잡몹과 길 탐색은 파티가 자동으로 밀고 가고, **돌발 사건 · 미믹 · 보스전 · 희귀 조우**에서 담당 파티원을 지정해 **선택지 + d20 주사위**로 개입합니다. v1.3.0부터는 관객(제3자)이 **갈림길·야영·비밀문의 확정 선택**, 전투 중 **「방관자의 한마디」**, **물약·연막탄 제안**으로 어느 정도만 개입합니다.
+잡몹과 길 탐색은 파티가 자동으로 밀고 가고, **돌발 사건 · 미믹 · 보스전 · 희귀 조우**에서 담당 파티원을 지정해 **선택지 + d20 주사위**로 개입합니다. v1.3.0부터는 관객(제3자)이 **갈림길·야영·비밀문의 확정 선택**, 전투 중 **「방관자의 한마디」**, **물약·연막탄 제안**으로 어느 정도만 개입합니다. **v1.3.1**은 뼈 강아지(`m_bone_dog`) 일러스트를 해부학 고증에 맞는 **귀 없는 두개골** 버전으로 교체한 패치입니다.
 
 - 기획서: `docs/AFK_TRPG_기획서_v2.3.md` (v2.2 + 희귀 조우 3종 · 버려진 연금 연구실 · 47종 1:1 아트 · 제3자(방관자) 개입) · 이전 `docs/AFK_TRPG_기획서_v2.2.md`
-- 패키지: `com.dlsrks707.littlepocketfantasy` · versionCode 4 / versionName 1.3.0
+- 패키지: `com.dlsrks707.littlepocketfantasy` · versionCode 5 / versionName 1.3.1
 - SDK: compileSdk 34 / minSdk 24 / targetSdk 34 · **인터넷 권한 없음 · 완전 오프라인**(진동 VIBRATE 만 햅틱용) · 진행 상황은 기기 안 `localStorage` 저장
-- APK: `apk/little-pocket-fantasy-v1.3.0.apk` (GitHub Release `v1.3.0` 에셋과 동일 파일) · 이전 버전 `apk/little-pocket-fantasy-v1.2.0.apk`, `apk/little-pocket-fantasy-v1.1.0.apk`, `apk/little-pocket-fantasy-v1.0.0.apk`
+- APK: `apk/little-pocket-fantasy-v1.3.1.apk` (GitHub Release `v1.3.1` 에셋과 동일 파일) · 이전 버전 `apk/little-pocket-fantasy-v1.3.0.apk`, `apk/little-pocket-fantasy-v1.2.0.apk`, `apk/little-pocket-fantasy-v1.1.0.apk`, `apk/little-pocket-fantasy-v1.0.0.apk`
 - 저장소: https://github.com/dlsrks707-svg/cardcollector (기존 '시작의 선술집' 내용을 모두 지우고 이 프로젝트로 교체)
-- 릴리스: https://github.com/dlsrks707-svg/cardcollector/releases/tag/v1.3.0 (이전: v1.2.0, v1.1.0, v1.0.0)
-- 릴리스 노트: `RELEASE_NOTES_v1.3.0.md` (이전: `RELEASE_NOTES_v1.2.0.md`, `RELEASE_NOTES_v1.1.0.md`, `RELEASE_NOTES_v1.0.0.md`)
+- 릴리스: https://github.com/dlsrks707-svg/cardcollector/releases/tag/v1.3.1 (이전: v1.3.0, v1.2.0, v1.1.0, v1.0.0)
+- 릴리스 노트: `RELEASE_NOTES_v1.3.1.md` (이전: `RELEASE_NOTES_v1.3.0.md`, `RELEASE_NOTES_v1.2.0.md`, `RELEASE_NOTES_v1.1.0.md`, `RELEASE_NOTES_v1.0.0.md`)
 
 ## 1. 게임 흐름
 
@@ -22,7 +22,9 @@
 → 의뢰 승인 → 4단 탐험 화면(AFK + 제3자 개입) → 귀환 정산 → 성장(승급전 · 방랑자 전직 · 고용)
 ```
 
-## 2. v1.3.0 구현 범위
+## 2. v1.3.0 구현 범위 (v1.3.1 패치 포함)
+
+- **v1.3.1 패치**: 몬스터 「흔들리는 뼈 강아지」(`m_bone_dog`) 일러스트를 **귀 없는 두개골** 버전으로 교체(원본 `little-pocket-fantasy-art-v13/raw/m_bone_dog.png` → 480×720 WebP q84). v1.3.0의 다른 일러스트 89장·로직은 그대로입니다.
 
 ### 데이터 (`app/src/main/assets/js/data.js`)
 - **직종 45종** — 전투 24 · 비전투 13 · 무직(방랑자) 1 · 방랑자 전직 7 (검객·갑옷파괴자·방패전사·창술사·곡예사·전술가·연금술사·룬마법사)
@@ -95,7 +97,7 @@ node tests/v13.test.js       # 21건 (47종 1:1 아트 90장 · 희귀 조우 �
 ./gradlew testDebugUnitTest
 ```
 
-- 빌드 산출물: `app/build/outputs/apk/debug/app-debug.apk` (디버그 키 서명, 약 11MB — `apk/little-pocket-fantasy-v1.3.0.apk` 와 동일 파일)
+- 빌드 산출물: `app/build/outputs/apk/debug/app-debug.apk` (디버그 키 서명, 약 11MB — `apk/little-pocket-fantasy-v1.3.1.apk` 와 동일 파일)
 - 연결된 GitHub App 에 workflows 권한이 없어 GitHub Actions 대신 로컬 빌드 후 Release 에셋으로 업로드합니다.
 
 ## 5. 폴더 구조
@@ -112,6 +114,6 @@ little-pocket-fantasy/
 ├─ app/src/test/…/MainActivityLaunchTest.kt                    # Robolectric
 ├─ tests/{engine.test.js, ui.test.js, v11.test.js, v12.test.js, v13.test.js}
 ├─ docs/{AFK_TRPG_기획서_v2.2.md, AFK_TRPG_기획서_v2.3.md}
-├─ apk/{little-pocket-fantasy-v1.0.0.apk, little-pocket-fantasy-v1.1.0.apk, little-pocket-fantasy-v1.2.0.apk, little-pocket-fantasy-v1.3.0.apk}
-├─ RELEASE_NOTES_v1.0.0.md · RELEASE_NOTES_v1.1.0.md · RELEASE_NOTES_v1.2.0.md · RELEASE_NOTES_v1.3.0.md
+├─ apk/{little-pocket-fantasy-v1.0.0.apk, little-pocket-fantasy-v1.1.0.apk, little-pocket-fantasy-v1.2.0.apk, little-pocket-fantasy-v1.3.0.apk, little-pocket-fantasy-v1.3.1.apk}
+├─ RELEASE_NOTES_v1.0.0.md · RELEASE_NOTES_v1.1.0.md · RELEASE_NOTES_v1.2.0.md · RELEASE_NOTES_v1.3.0.md · RELEASE_NOTES_v1.3.1.md
 ```
