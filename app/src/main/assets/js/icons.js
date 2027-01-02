@@ -1,5 +1,5 @@
 /*
- * 리틀 포켓 판타지 v2.0.0 — 커스텀 인라인 SVG 아이콘 시스템 (이모지 0개)
+ * 리틀 포켓 판타지 v2.1.0 — 커스텀 인라인 SVG 아이콘 시스템 (이모지 0개)
  * 팬스킹풍 각진 서양 카툰: 두꺼운 순검정 외곽선(#0b0b12) + 쨍한 플랫/투톤 네온 채색
  * 사용: LPFIcons.svg('relic_war_banner', 'relic-ico', 28)
  * UMD: 브라우저 window.LPFIcons / Node require()

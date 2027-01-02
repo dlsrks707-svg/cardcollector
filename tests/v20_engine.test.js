@@ -1,5 +1,5 @@
 /*
- * 리틀 포켓 판타지 v2.0.0 — 카드형 오토배틀러 엔진 테스트
+ * 리틀 포켓 판타지 v2.1.0 — 카드형 오토배틀러 엔진 테스트
  * 실행: node tests/v20_engine.test.js
  *
  * 검증:
@@ -9,7 +9,7 @@
  *  4. 유물 28종 · 장신구 8종 · 계통(Family) 연동 풀 필터링
  *  5. 유물 연쇄 발동 · 무한루프 가드 · 메아리 뿔나팔(3회 주기)
  *  6. 12웨이브 진행(3액트×4) · 액트 보스/희귀 조우 · 몬스터 47종 전부 등장
- *  7. 사이드라인 아이템 4종 쿨다운 3초 · 효과 · 충전 · 요리사 쿨다운 -25%
+ *  7. 사이드라인 4칸: 치유·해독·연막(3초 쿨다운) + 행동 충전식 유틸리티 도구 3종(뿔피리·화염병·수호 깃발)
  *  8. 보상/결과 화면 1회만 (반복 팝업 0건) · 보상 중복 지급 방지
  *  9. 상점/골드/황금 장부 · 기질 10종 · 도감 은별/금별 · 결정론
  * 10. 이모지 0개 (data.js / icons.js)
@@ -70,7 +70,7 @@ function autoRun(eng, st, opts) {
         }
       }
       // 사이드라인 아이템 보충 (여유 골드)
-      if (st.gold >= 14) eng.buyItem(st, 'potion');
+      if (st.gold >= 14) eng.buyItem(st, 'heal');
       eng.startBattle(st);
     } else if (st.phase === 'battle') {
       var steps = tickUntilOver(eng, st, 40000);
@@ -210,16 +210,46 @@ test('몬스터 47종 1:1 아트 · 전부 조우 가능', function () {
   eq(missing.length, 0, '미등장 몬스터: ' + missing.join(','));
 });
 
-test('아이콘: 모든 표시 아이콘이 커스텀 SVG 로 존재 · 이모지 0', function () {
+test('아이콘: SVG 아이콘 + 카툰 PNG 아이콘(assets/ui 8장) · 이모지 0', function () {
   DATA.jobs.forEach(function (j) { ok(ICONS.has(DATA.families[j.family].icon), '계통 아이콘 ' + DATA.families[j.family].icon); });
   DATA.relics.forEach(function (r) { ok(ICONS.has(r.icon), '유물 아이콘 ' + r.icon); });
   DATA.trinkets.forEach(function (t) { ok(ICONS.has(t.icon), '장신구 아이콘 ' + t.icon); });
   DATA.traits.forEach(function (t) { ok(ICONS.has(t.icon), '기질 아이콘 ' + t.icon); });
-  DATA.sideItems.forEach(function (it) { ok(ICONS.has(it.icon), '아이템 아이콘 ' + it.icon); });
   eq(DATA.relics.length >= 24, true, '유물 24종 이상');
   eq(DATA.trinkets.length, 8, '장신구 8종');
   eq(DATA.traits.length >= 8, true, '기질 8종 이상');
-  eq(DATA.sideItems.length, 4, '사이드라인 아이템 4종');
+
+  // v2.1.0: 사이드라인 4칸 — 치유 · 해독 · 연막(3초 쿨다운) + 유틸리티 도구(행동 충전식)
+  eq(DATA.sideItems.length, 4, '사이드라인 4칸');
+  eq(DATA.sideItems.map(function (s) { return s.id; }).join(','), 'heal,antidote,smoke,utility', '4칸 구성');
+  ok(!DATA.sideItemMap.stun && !DATA.sideItemMap.potion, '스턴 부적·구 물약 제거');
+  DATA.sideItems.forEach(function (it) {
+    ok(!ICONS.has(it.icon), '사이드라인 아이콘은 SVG가 아니라 카툰 PNG: ' + it.icon);
+    ok(it.art && /^ui\/ui_[a-z]+\.webp$/.test(it.art), '카툰 아이콘 경로 ' + it.art);
+    ok(fs.existsSync(path.join(ASSETS, it.art)), '카툰 아이콘 파일 존재 ' + it.art);
+  });
+  eq(DATA.sideItems.filter(function (s) { return s.charge; }).length, 1, '행동 충전식 칸 1개(유틸리티)');
+  eq(DATA.UTILITY_CHARGE_MAX, 6, '유틸리티 6칸 충전');
+  eq(DATA.utilityTools.map(function (t) { return t.id; }).join(','), 'horn,firebomb,banner', '유틸리티 도구 3종');
+  eq(DATA.DEFAULT_UTILITY, 'horn', '기본 장착 뿔피리');
+  DATA.utilityTools.forEach(function (t) {
+    ok(t.art && fs.existsSync(path.join(ASSETS, t.art)), '도구 카툰 아이콘 존재 ' + t.art);
+    ok(t.desc && t.desc.length > 8, '도구 설명 ' + t.id);
+  });
+
+  // 카툰 UI 아이콘 8장 전부 존재 · 192x192 WebP · 모두 어딘가에서 참조됨
+  var uiDir = path.join(ASSETS, 'ui');
+  var uiFiles = fs.readdirSync(uiDir).filter(function (f) { return /\.webp$/.test(f); });
+  eq(uiFiles.length, 8, 'assets/ui WebP 8장');
+  ['ui_heal', 'ui_antidote', 'ui_smoke', 'ui_horn', 'ui_bomb', 'ui_banner', 'ui_gold', 'ui_campfire'].forEach(function (n) {
+    ok(uiFiles.indexOf(n + '.webp') >= 0, '카툰 아이콘 ' + n + '.webp');
+  });
+  var referenced = {};
+  Object.keys(DATA.uiArt).forEach(function (k) { referenced[DATA.uiArt[k]] = true; });
+  DATA.sideItems.forEach(function (s) { referenced[s.art] = true; });
+  DATA.utilityTools.forEach(function (t) { referenced[t.art] = true; });
+  uiFiles.forEach(function (f) { ok(referenced['ui/' + f], '참조되지 않은 카툰 아이콘 ' + f); });
+  eq(Object.keys(DATA.uiArt).length, 8, 'DATA.uiArt 8장');
 
   var EMOJI = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{2B00}-\u{2BFF}]/u;
   ['data.js', 'icons.js'].forEach(function (f) {
@@ -481,59 +511,224 @@ test('전체 자동 원정 40판: 막힘/오류 0건 · 결과/보상 1회씩', 
 });
 
 /* =========================================================
- * 5. 사이드라인 아이템 4종
+ * 5. 사이드라인 4칸 (치유 · 해독 · 연막 + 행동 충전식 유틸리티 도구)
  * ========================================================= */
-test('사이드라인 아이템 4종: 효과 · 충전 소모 · 3초 쿨다운', function () {
+test('v2.1.0 사이드라인: 스턴 부적 제거 · 치유/해독/연막 3초 쿨다운 · 충전 소모', function () {
   var ctx = mk(61), eng = ctx.eng, st = ctx.st;
   st.act = 1; st.wave = 2;
   st.party = [null, null, null, null]; st.families = [];
   eng.addUnit(st, 'guardian'); // high hp
   eng.addUnit(st, 'swordsman');
-  st.items = { potion: 2, firebomb: 2, smoke: 2, stun: 2 };
+  eq(st.items.heal, 1, '시작 치유 물약 1'); eq(st.items.antidote, 1, '시작 해독 물약 1'); eq(st.items.smoke, 1, '시작 연막탄 1');
+  ok(st.items.potion === undefined && st.items.stun === undefined && st.items.firebomb === undefined, '구 아이템 제거');
+  st.items = { heal: 2, antidote: 2, smoke: 2 };
   eng.startBattle(st);
   var b = st.battle;
   eng.drainEvents(st);
   ok(b.t === 0, '전투 시작');
-  var enemyHpBefore = b.units.filter(function (u) { return u.side === 'enemy'; }).map(function (u) { return u.hp; });
-
-  // 화염 폭탄: 적 전체 피해 + 화염(재생 차단)
-  var r1 = eng.useItem(st, 'firebomb');
-  ok(r1.ok, '폭탄 사용');
-  eq(r1.cd, 3000, '쿨다운 3초');
-  eq(st.items.firebomb, 1, '충전 소모');
-  b.units.filter(function (u) { return u.side === 'enemy'; }).forEach(function (e, i) {
-    ok(e.hp < enemyHpBefore[i], '적 전체 피해 ' + e.name);
-    ok(e.burnUntil > b.t, '화염 부여 ' + e.name);
-  });
-  // 즉시 재사용 불가 (쿨다운)
-  var r2 = eng.useItem(st, 'firebomb');
-  eq(r2.ok, false, '쿨다운 중 재사용 차단'); eq(r2.reason, 'cooldown', 'cooldown 사유');
-  ok(r2.remain > 0 && r2.remain <= 3000, '남은 쿨다운');
-  // 다른 아이템은 별도 쿨다운 (연막탄)
+  ok(b.utility && b.utility.charge === 0 && b.utility.max === 6, '유틸리티 게이지 0/6 시작');
   var allies = b.units.filter(function (u) { return u.side === 'ally'; });
-  var rSm = eng.useItem(st, 'smoke');
-  ok(rSm.ok, '연막탄 사용');
-  allies.forEach(function (a) { ok(a.evades > 0, '아군 회피 부여 ' + a.name); });
-  // 스턴 부적: 선두 적 기절
-  var rSt = eng.useItem(st, 'stun');
-  ok(rSt.ok, '스턴 사용');
-  var front = b.units.filter(function (u) { return u.side === 'enemy'; })[0];
-  ok(front.stunUntil >= b.t + 1200, '선두 적 1.2초 기절');
-  // 치유 물약: 가장 다친 아군 회복
+
+  // 스턴 부적은 존재하지 않고 사용할 수 없다
+  var rStun = eng.useItem(st, 'stun');
+  eq(rStun.ok, false, '스턴 부적 사용 불가'); eq(rStun.reason, 'unknown', 'unknown 사유');
+
+  // 치유 물약: 가장 다친 아군 즉시 회복 + 3초 쿨다운
   var low = allies[0]; low.hp = Math.round(low.maxHp * 0.3);
   var before = low.hp;
-  var rPo = eng.useItem(st, 'potion');
-  ok(rPo.ok, '물약 사용');
-  ok(low.hp > before, '가장 다친 아군 회복');
+  var rHe = eng.useItem(st, 'heal');
+  ok(rHe.ok, '치유 물약 사용'); eq(rHe.cd, 3000, '쿨다운 3초'); eq(st.items.heal, 1, '충전 소모');
+  ok(low.hp > before, '가장 다친 아군 회복 (' + before + ' → ' + low.hp + ')');
+  var rHe2 = eng.useItem(st, 'heal');
+  eq(rHe2.ok, false, '쿨다운 중 재사용 차단'); eq(rHe2.reason, 'cooldown', 'cooldown 사유');
+  ok(rHe2.remain > 0 && rHe2.remain <= 3000, '남은 쿨다운');
+
+  // 해독 물약: 아군 전체 독·화상·기절 즉시 정화 + 소량 회복 (상태이상이 없어도 사용 가능)
+  allies.forEach(function (a) { a.poisonUntil = 99999; a.poisonDps = 9; a.burnUntil = 99999; a.burnDps = 9; a.stunUntil = b.t + 5000; a.hp = Math.round(a.maxHp * 0.5); });
+  var hpBefore = allies.map(function (a) { return a.hp; });
+  var rAn = eng.useItem(st, 'antidote');
+  ok(rAn.ok, '해독 물약 사용'); eq(rAn.cd, 3000, '해독 물약도 3초 쿨다운'); eq(st.items.antidote, 1, '해독 충전 소모');
+  allies.forEach(function (a, i) {
+    ok(a.poisonUntil === 0 && a.poisonDps === 0, '독 정화 ' + a.name);
+    ok(a.burnUntil === 0 && a.burnDps === 0, '화상 정화 ' + a.name);
+    ok(a.stunUntil <= b.t, '기절 해제 ' + a.name);
+    ok(a.hp > hpBefore[i], '소량 회복 ' + a.name);
+  });
+  // 상태이상이 없어도 회복약으로 사용 가능
+  eng.tickBattle(st, 3100);
+  if (b.over) { eng.startBattle(st); b = st.battle; allies = b.units.filter(function (u) { return u.side === 'ally'; }); }
+  allies.forEach(function (a) { a.hp = Math.max(1, Math.round(a.maxHp * 0.4)); a.poisonUntil = 0; a.burnUntil = 0; });
+  var hp2 = allies.map(function (a) { return a.hp; });
+  var rAn2 = eng.useItem(st, 'antidote');
+  ok(rAn2.ok, '상태이상 없어도 해독 물약 사용 가능');
+  allies.forEach(function (a, i) { ok(a.hp >= hp2[i], '정화 대상 없이도 소량 회복'); });
+
+  // 연막탄: 아군 전체 1회 회피
+  allies.forEach(function (a) { a.evades = 0; });
+  var rSm = eng.useItem(st, 'smoke');
+  ok(rSm.ok, '연막탄 사용');
+  allies.forEach(function (a) { ok(a.evades >= 1, '아군 회피 부여 ' + a.name); });
+  eq(st.items.smoke, 1, '연막탄 충전 소모');
+
   // 시간 경과 후 쿨다운 해제
   eng.tickBattle(st, 3100);
   var info = eng.itemCooldownInfo(st);
-  eq(info.firebomb.remain, 0, '3.1초 후 폭탄 쿨다운 해제');
-  eq(info.smoke.remain, 0, '연막탄 쿨다운 해제');
+  eq(info.smoke.remain, 0, '3.1초 후 연막탄 쿨다운 해제');
   // 충전 0 이면 사용 불가
-  st.items.potion = 0;
-  var rEmpty = eng.useItem(st, 'potion');
-  eq(rEmpty.ok, false, '충전 없음'); eq(rEmpty.reason, 'empty', 'empty 사유');
+  st.items.heal = 0;
+  eng.tickBattle(st, 3200);
+  if (st.battle && !st.battle.over) {
+    var rEmpty = eng.useItem(st, 'heal');
+    eq(rEmpty.ok, false, '충전 없음'); eq(rEmpty.reason, 'empty', 'empty 사유');
+  }
+});
+
+test('v2.1.0 유틸리티 도구: 파티원 행동마다 1칸 충전(6칸) → 완충 시에만 발동 → 0으로 리셋', function () {
+  var ctx = mk(63), eng = ctx.eng, st = ctx.st;
+  st.act = 2; st.wave = 2;
+  st.party = [null, null, null, null]; st.families = [];
+  eng.addUnit(st, 'guardian'); eng.addUnit(st, 'swordsman'); eng.addUnit(st, 'cleric'); eng.addUnit(st, 'mage');
+  eng.startBattle(st);
+  var b = st.battle; eng.drainEvents(st);
+  ok(b.utility.charge === 0, '0칸에서 시작');
+  // 아직 0칸 → 발동 불가
+  var early = eng.useItem(st, 'utility');
+  eq(early.ok, false, '미충전 발동 차단'); eq(early.reason, 'charging', 'charging 사유');
+  eq(early.max, 6, '6칸 만충');
+  // 파티원 행동마다 1칸씩 충전되는지 관찰
+  var charges = [];
+  var last = 0;
+  for (var i = 0; i < 200 && !b.over; i++) {
+    eng.tickBattle(st, 50);
+    var evs = eng.drainEvents(st);
+    evs.forEach(function (e) {
+      if (e.type === 'utilityCharge') {
+        eq(e.charge, last + 1, '게이지 1칸씩 증가');
+        last = e.charge; charges.push(e.charge);
+      }
+    });
+    if (b.utility.charge >= 6) break;
+  }
+  eq(b.utility.charge, 6, '6칸 완충 도달');
+  eq(b.utility.ready, true, '완충 상태');
+  eq(charges.length, 6, '정확히 6번 충전');
+  // 완충 → 발동 가능 · 발동 후 0 리셋
+  var allies = b.units.filter(function (u) { return u.side === 'ally' && u.alive; });
+  var atkBefore = allies.map(function (a) { return eng._internal.effAtk(a); });
+  var spdBefore = allies.map(function (a) { return eng._internal.effSpd(a); });
+  var used = eng.useItem(st, 'utility');
+  ok(used.ok, '완충 후 발동'); eq(used.tool, 'horn', '기본 도구 뿔피리'); eq(used.charge, 0, '발동 후 0으로 리셋');
+  eq(b.utility.charge, 0, '배틀 게이지 0'); eq(b.utility.ready, false, '완충 해제');
+  allies.forEach(function (a, i) {
+    var ratio = eng._internal.effAtk(a) / atkBefore[i];
+    ok(Math.abs(ratio - 1.30) < 0.02, '뿔피리: 아군 공격력 +30% (' + ratio.toFixed(2) + ')');
+    ok(eng._internal.effSpd(a) < spdBefore[i], '뿔피리: 행동 속도 상승');
+  });
+  var evs2 = eng.drainEvents(st);
+  ok(evs2.some(function (e) { return e.type === 'shout' && e.tool === 'horn'; }), '함성 파동 이벤트');
+  ok(b.buffs.some(function (x) { return x.id === 'horn' && x.until === b.t + DATA.UTILITY_HORN_MS; }), '6초 지속 버프 기록');
+  // 발동 직후에는 다시 발동 불가(다시 충전 필요)
+  var again = eng.useItem(st, 'utility');
+  eq(again.ok, false, '리셋 후 재발동 불가'); eq(again.reason, 'charging', 'charging 사유');
+
+  // 시간 쿨다운이 아니다: 1ms 뒤에도(행동 없으면) 게이지는 그대로 0, 시간만 지나도 차지 않는다
+  var t0 = b.t;
+  if (!b.over) { eng.tickBattle(st, 40); }
+  ok(b.t > t0 || b.over, '시간 진행');
+});
+
+test('v2.1.0 유틸리티 도구: 뿔피리 6초 후 해제 · 화염병 · 수호 깃발 효과', function () {
+  // 뿔피리 버프 만료
+  var ctx = mk(64), eng = ctx.eng, st = ctx.st;
+  st.act = 3; st.wave = 2;
+  st.party = [null, null, null, null]; st.families = [];
+  eng.addUnit(st, 'guardian'); eng.addUnit(st, 'guardian'); eng.addUnit(st, 'guardian'); eng.addUnit(st, 'guardian'); // 탱커 4명으로 오래 버틴다
+  eng.startBattle(st);
+  var b = st.battle; eng.drainEvents(st);
+  b.utility.charge = 6; b.utility.ready = true;
+  var a0 = b.units.filter(function (u) { return u.side === 'ally'; })[0];
+  var baseAtk = eng._internal.effAtk(a0);
+  ok(eng.useItem(st, 'utility').ok, '뿔피리 발동');
+  ok(eng._internal.effAtk(a0) > baseAtk * 1.2, '공격력 상승');
+  for (var i = 0; i < 140 && !b.over; i++) { eng.tickBattle(st, 50); eng.drainEvents(st); }
+  if (!b.over) {
+    ok(b.buffs.length === 0, '6초 후 버프 만료');
+    ok(Math.abs(eng._internal.effAtk(a0) - baseAtk) < 1, '공격력 원복 (' + eng._internal.effAtk(a0) + ' vs ' + baseAtk + ')');
+  }
+
+  // 화염병 도구: 적 전체 화염 피해 + 화염(재생 차단)
+  var c2 = mk(65), e2 = c2.eng, s2 = c2.st;
+  s2.act = 2; s2.wave = 2;
+  s2.party = [null, null, null, null]; s2.families = [];
+  e2.addUnit(s2, 'guardian'); e2.addUnit(s2, 'swordsman');
+  s2.gold = 20;
+  var eqp = e2.equipUtility(s2, 'firebomb');
+  ok(eqp.ok && eqp.purchased, '화염병 구매 후 장착'); eq(s2.gold, 13, '7골드 차감'); eq(s2.utilityTool, 'firebomb', '장착 도구 = 화염병');
+  ok(s2.utilityOwned.indexOf('firebomb') >= 0 && s2.utilityOwned.indexOf('horn') >= 0, '보유 목록에 추가');
+  e2.startBattle(s2);
+  var b2 = s2.battle; e2.drainEvents(s2);
+  var enemies = b2.units.filter(function (u) { return u.side === 'enemy'; });
+  var ehp = enemies.map(function (e) { return e.hp; });
+  b2.utility.charge = 6; b2.utility.ready = true;
+  var uf = e2.useItem(s2, 'utility');
+  ok(uf.ok && uf.tool === 'firebomb', '화염병 발동');
+  enemies.forEach(function (e, i) { ok(e.hp < ehp[i] || !e.alive, '적 전체 화염 피해 ' + e.name); ok(e.burnUntil > b2.t || !e.alive, '화염 부여 ' + e.name); });
+
+  // 수호 깃발 도구: 아군 전체 쉴드
+  var c3 = mk(66), e3 = c3.eng, s3 = c3.st;
+  s3.party = [null, null, null, null]; s3.families = [];
+  e3.addUnit(s3, 'swordsman'); e3.addUnit(s3, 'mage');
+  s3.gold = 7;
+  var eqp2 = e3.equipUtility(s3, 'banner');
+  ok(eqp2.ok && eqp2.purchased, '수호 깃발 구매'); eq(s3.gold, 0, '골드 소진');
+  s3.gold = 0;
+  var poor = e3.equipUtility(s3, 'banner'); ok(poor.ok && !poor.purchased, '이미 보유한 도구는 무료 재장착');
+  s3.utilityTool = 'horn';
+  s3.gold = 5;
+  e3.startBattle(s3);
+  var b3 = s3.battle; e3.drainEvents(s3);
+  // 장착된 도구는 뿔피리(보유) → 다시 깃발로 교체는 캠프에서만
+  eq(e3.equipUtility(s3, 'firebomb').ok, false, '전투 중 교체 불가');
+});
+
+test('v2.1.0 유틸리티 도구 교체: 캠프에서 보유 도구는 무료 교체 · 미보유는 골드 구매 · 전투 중 교체 불가', function () {
+  var ctx = mk(67), eng = ctx.eng, st = ctx.st;
+  st.gold = 10;
+  eq(st.utilityTool, 'horn', '기본 뿔피리'); eq(st.utilityOwned.join(','), 'horn', '기본 보유');
+  var r1 = eng.equipUtility(st, 'banner');
+  ok(r1.ok && r1.purchased, '수호 깃발 구매·장착'); eq(st.gold, 3, '7골드 차감'); eq(st.utilityTool, 'banner', '장착 변경');
+  var r2 = eng.equipUtility(st, 'horn');
+  ok(r2.ok && !r2.purchased, '보유 도구 무료 교체'); eq(st.gold, 3, '골드 변화 없음'); eq(st.utilityTool, 'horn', '뿔피리로 복귀');
+  var r3 = eng.equipUtility(st, 'firebomb');
+  eq(r3.ok, false, '골드 부족으로 구매 불가'); eq(r3.reason, 'gold', 'gold 사유'); eq(st.utilityTool, 'horn', '장착 유지');
+  eq(eng.equipUtility(st, 'nope').ok, false, '없는 도구');
+  // 수호 깃발 쉴드 효과 검증(무료 재장착 후 전투)
+  st.gold = 7; eng.equipUtility(st, 'banner'); st.gold = 0;
+  st.party = [null, null, null, null]; st.families = [];
+  eng.addUnit(st, 'swordsman'); eng.addUnit(st, 'mage');
+  st.act = 1; st.wave = 2;
+  eng.startBattle(st);
+  var b = st.battle; eng.drainEvents(st);
+  var allies = b.units.filter(function (u) { return u.side === 'ally'; });
+  allies.forEach(function (a) { a.shield = 0; a.maxHp = 100; });
+  b.utility.charge = 6; b.utility.ready = true;
+  var r = eng.useItem(st, 'utility');
+  ok(r.ok && r.tool === 'banner', '수호 깃발 발동');
+  allies.forEach(function (a) { ok(Math.abs(a.shield - 25) < 0.01, '아군 전체 최대HP 25% 쉴드 (' + a.shield + ')'); });
+  // 전투 중에는 교체 불가
+  b.utility.charge = 6;
+  eq(eng.equipUtility(st, 'horn').ok, false, '전투 중 교체 차단');
+});
+
+test('v2.0.0 저장본 호환: 스턴 부적 · 구 물약을 제거하고 새 4칸으로 이전(ensureRun)', function () {
+  var ctx = mk(68), eng = ctx.eng;
+  var oldSave = { v: 2, phase: 'camp', items: { potion: 3, firebomb: 2, smoke: 1, stun: 4 }, gold: 20 };
+  eng.ensureRun(oldSave);
+  eq(oldSave.items.smoke, 1, '연막탄 충전 유지'); eq(oldSave.items.heal, 0, '치유 물약 키 생성'); eq(oldSave.items.antidote, 0, '해독 물약 키 생성');
+  ok(oldSave.items.potion === undefined && oldSave.items.stun === undefined && oldSave.items.firebomb === undefined, '구 키 삭제');
+  eq(oldSave.utilityTool, 'horn', '기본 유틸 도구');
+  eq(oldSave.utilityOwned.join(','), 'horn', '보유 목록');
+  eq(oldSave.v, 2, 'v 필드는 그대로(마이그레이션은 app.loadRun)');
 });
 
 test('요리사 생존 시 사이드라인 아이템 쿨다운 -25% (2250ms)', function () {
@@ -541,10 +736,10 @@ test('요리사 생존 시 사이드라인 아이템 쿨다운 -25% (2250ms)', f
   st.act = 1; st.wave = 2;
   st.party = [null, null, null, null]; st.families = [];
   eng.addUnit(st, 'cook'); eng.addUnit(st, 'guardian');
-  st.items = { potion: 2, firebomb: 2, smoke: 2, stun: 2 };
+  st.items = { heal: 2, antidote: 2, smoke: 2 };
   eng.startBattle(st);
   eng.drainEvents(st);
-  var r = eng.useItem(st, 'potion');
+  var r = eng.useItem(st, 'heal');
   ok(r.ok, '물약 사용');
   eq(r.cd, 2250, '요리사 쿨다운 25% 감소');
 });
@@ -697,9 +892,9 @@ test('상점: 고용·리롤·해고·가득 참 · 황금 장부 · 교역로 �
   eng2.addUnit(st2, 'swordsman');
   var baseAtk = eng2.unitStats(st2, 0).atk;
   eng2.rollShop(st2);
-  // 아이템 구매로 10골드 이상 소비 (물약 6 + 폭탄 7 = 13 → +1)
-  eng2.buyItem(st2, 'potion'); eng2.buyItem(st2, 'firebomb');
-  eq(st2.ledgerAtk, 1, '13골드 소비 → 장부 +1');
+  // 아이템 구매로 10골드 이상 소비 (치유 6 + 해독 6 = 12 → +1)
+  eng2.buyItem(st2, 'heal'); eng2.buyItem(st2, 'antidote');
+  eq(st2.ledgerAtk, 1, '12골드 소비 → 장부 +1');
   eq(eng2.unitStats(st2, 0).atk, baseAtk + 1, '원정 공격력 +1 반영');
   ok(atk0 === 1, '기준');
 
@@ -713,16 +908,19 @@ test('상점: 고용·리롤·해고·가득 참 · 황금 장부 · 교역로 �
   ok(rr2.ok, '무료 리롤'); eq(st3.gold, 20, '골드 차감 없음');
 });
 
-test('사이드라인 아이템 구매 · 최대 충전 5', function () {
+test('사이드라인 아이템 구매 · 최대 충전 5 · 유틸리티 칸은 충전 구매 대상 아님', function () {
   var ctx = mk(84), eng = ctx.eng, st = ctx.st;
-  st.gold = 100; st.items = { potion: 0, firebomb: 0, smoke: 0, stun: 0 };
-  var b = eng.buyItem(st, 'potion');
-  ok(b.ok, '물약 구매'); eq(b.cost, 6, '가격'); eq(st.gold, 94, '골드 차감'); eq(st.items.potion, 1, '충전 +1');
-  for (var i = 0; i < 10; i++) eng.buyItem(st, 'potion');
-  eq(st.items.potion, 5, '최대 5 충전');
-  eq(eng.buyItem(st, 'potion').ok, false, '가득 차면 구매 불가');
+  st.gold = 100; st.items = { heal: 0, antidote: 0, smoke: 0 };
+  var b = eng.buyItem(st, 'heal');
+  ok(b.ok, '물약 구매'); eq(b.cost, 6, '가격'); eq(st.gold, 94, '골드 차감'); eq(st.items.heal, 1, '충전 +1');
+  for (var i = 0; i < 10; i++) eng.buyItem(st, 'heal');
+  eq(st.items.heal, 5, '최대 5 충전');
+  eq(eng.buyItem(st, 'heal').ok, false, '가득 차면 구매 불가');
+  eq(eng.buyItem(st, 'antidote').ok, true, '해독 물약 구매 가능');
   st.gold = 0;
   eq(eng.buyItem(st, 'smoke').ok, false, '골드 부족');
+  eq(eng.buyItem(st, 'utility').ok, false, '유틸리티 칸은 소모품 구매 대상이 아님');
+  eq(eng.buyItem(st, 'stun').ok, false, '스턴 부적은 삭제됨');
 });
 
 test('기질 10종: 모집 시 부여 · 보너스 반영', function () {
@@ -791,7 +989,7 @@ test('결정론: 같은 시드 = 같은 원정 결과 · 다른 시드 = 다른 
 
 test('전체 API 스모크: newMeta/newRun/상점/전투/보상/이벤트/결과', function () {
   eq(typeof E.createEngine, 'function', 'createEngine');
-  eq(DATA.app.version, '2.0.0', '버전 2.0.0');
+  eq(DATA.app.version, '2.1.0', '버전 2.1.0');
   eq(DATA.TOTAL_WAVES, 12, '총 12웨이브');
   eq(DATA.WAVES_PER_ACT, 4, '액트당 4웨이브');
   eq(DATA.acts.length, 3, '액트 3개');

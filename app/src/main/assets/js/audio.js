@@ -1,5 +1,5 @@
 /*
- * 리틀 포켓 판타지 v2.0.0 — 사운드
+ * 리틀 포켓 판타지 v2.1.0 — 사운드
  *  · 효과음: Web Audio API 프로시저럴 합성 (용량 0) — 타격/치명타/유물 연쇄(피치 상승)/폭발/아이템 등
  *  · BGM: assets/audio 의 mp3 2곡 (거점·타이틀 'tavern' / 전투 'dungeon')
  *  · 설정(lpf.settings.v1)에 ON/OFF 저장. 첫 터치(unlock) 전에는 소리를 내지 않습니다.
@@ -232,6 +232,24 @@
     item_stun: function (c) {
       tone(c, { type: 'sawtooth', freq: 1400, to: 180, dur: 0.16, gain: 0.14 });
       tone(c, { type: 'square', freq: 700, to: 90, dur: 0.2, gain: 0.1, delay: 0.04 });
+    },
+    /* v2.1.0 — 해독 물약: 맑게 올라가는 에메랄드 물방울 */
+    item_antidote: function (c) {
+      tone(c, { type: 'sine', freq: 660, to: 990, dur: 0.14, gain: 0.11 });
+      tone(c, { type: 'triangle', freq: 990, to: 1320, dur: 0.18, gain: 0.09, delay: 0.06 });
+      noise(c, { dur: 0.2, gain: 0.06, filter: 'bandpass', freq: 2400, to: 1200, q: 2, delay: 0.04 });
+    },
+    /* v2.1.0 — 전투 뿔피리: 낮게 부으는 금관악기 함성 */
+    item_horn: function (c) {
+      tone(c, { type: 'sawtooth', freq: 174, to: 262, dur: 0.34, gain: 0.20 });
+      tone(c, { type: 'square', freq: 262, to: 392, dur: 0.30, gain: 0.12, delay: 0.12 });
+      tone(c, { type: 'triangle', freq: 523, dur: 0.30, gain: 0.12, delay: 0.24 });
+      noise(c, { dur: 0.3, gain: 0.07, filter: 'bandpass', freq: 900, to: 1800, q: 1.4, delay: 0.1 });
+    },
+    /* v2.1.0 — 수호 깃발: 둥직한 방패 차징 */
+    item_banner: function (c) {
+      [392, 523, 659].forEach(function (f, i) { tone(c, { type: 'triangle', freq: f, dur: 0.18, gain: 0.13, delay: i * 0.06 }); });
+      noise(c, { dur: 0.18, gain: 0.08, filter: 'highpass', freq: 3600, delay: 0.08 });
     },
     equip: function (c) {
       tone(c, { type: 'triangle', freq: 440, to: 880, dur: 0.14, gain: 0.12 });

@@ -1,7 +1,10 @@
 /*
- * 리틀 포켓 판타지 v2.0.0 — 데이터
+ * 리틀 포켓 판타지 v2.1.0 — 데이터
  *  · 직종 30종 (j_*.webp 30장 1:1) — 6계통
- *  · 유물 28종 · 장신구 8종 · 기질 10종 · 사이드라인 아이템 4종
+ *  · 유물 28종 · 장신구 8종 · 기질 10종
+ *  · 사이드라인 4칸: 치유 물약 · 해독 물약 · 연막탄 · 유틸리티 도구(행동 충전식)
+ *  · 유틸리티 도구 3종: 전투 뿔피리(기본) · 화염병 · 수호 깃발
+ *  · 카툰 UI 아이콘 8장 (assets/ui/ui_*.webp)
  *  · 몬스터 47종 (m_*.webp 47장 1:1) + 상자 1 (m_chest, 이벤트 전용)
  *  · 3 액트 × 4 웨이브 = 12 웨이브 (4·8·12 보스)
  * UMD: 브라우저 window.LPFData / Node require()
@@ -17,23 +20,32 @@
   DATA.app = {
     name: '리틀 포켓 판타지',
     subtitle: '카드형 오토배틀러',
-    version: '2.0.0',
+    version: '2.1.0',
     metaKey: 'lpf.v2.meta.v1',
     runKey: 'lpf.v2.run.v1',
     settingsKey: 'lpf.settings.v1',
     speedKey: 'lpf.speed.v2'
   };
 
-  /* ---------- 계통 (Family) 6종 ---------- */
+  /* ---------- 계통 (Family) 6종 ----------
+   * color = 시너지 칩 색 / neon = 카드 이중 베벨 네온 프레임 색 (핑크·골드·시안·퍼플·라임·오렌지)
+   */
   DATA.families = {
-    warrior: { id: 'warrior', name: '전사', icon: 'fam_warrior', color: '#ff5a36', bonus: '파티에 2명 이상: 아군 전원 공격력 +8%' },
-    holy: { id: 'holy', name: '성직·수호', icon: 'fam_holy', color: '#ffd23f', bonus: '파티에 2명 이상: 아군 전원 최대HP +10%' },
-    agile: { id: 'agile', name: '암살·기동', icon: 'fam_agile', color: '#35e0ff', bonus: '파티에 2명 이상: 아군 전원 치명타 +8%p' },
-    arcane: { id: 'arcane', name: '마법', icon: 'fam_arcane', color: '#b06bff', bonus: '파티에 2명 이상: 유물 발동 위력 +20%' },
-    dark: { id: 'dark', name: '언데드·어둠', icon: 'fam_dark', color: '#9dff4f', bonus: '파티에 2명 이상: 아군 전원 흡혈 8%' },
-    artisan: { id: 'artisan', name: '상인·장인', icon: 'fam_artisan', color: '#ff9b2e', bonus: '파티에 2명 이상: 전투 승리 골드 +25%' }
+    warrior: { id: 'warrior', name: '전사', icon: 'fam_warrior', color: '#ff5a36', neon: '#ff4f8b', bonus: '파티에 2명 이상: 아군 전원 공격력 +8%' },
+    holy: { id: 'holy', name: '성직·수호', icon: 'fam_holy', color: '#ffd23f', neon: '#ffd23f', bonus: '파티에 2명 이상: 아군 전원 최대HP +10%' },
+    agile: { id: 'agile', name: '암살·기동', icon: 'fam_agile', color: '#35e0ff', neon: '#35e0ff', bonus: '파티에 2명 이상: 아군 전원 치명타 +8%p' },
+    arcane: { id: 'arcane', name: '마법', icon: 'fam_arcane', color: '#b06bff', neon: '#b06bff', bonus: '파티에 2명 이상: 유물 발동 위력 +20%' },
+    dark: { id: 'dark', name: '언데드·어둠', icon: 'fam_dark', color: '#9dff4f', neon: '#9dff4f', bonus: '파티에 2명 이상: 아군 전원 흡혈 8%' },
+    artisan: { id: 'artisan', name: '상인·장인', icon: 'fam_artisan', color: '#ff9b2e', neon: '#ff9b2e', bonus: '파티에 2명 이상: 전투 승리 골드 +25%' }
   };
   DATA.familyIds = ['warrior', 'holy', 'agile', 'arcane', 'dark', 'artisan'];
+
+  /* ---------- 카툰 UI 아이콘 8장 (assets/ui/*.webp · 192×192) ---------- */
+  DATA.uiArt = {
+    heal: 'ui/ui_heal.webp', antidote: 'ui/ui_antidote.webp', smoke: 'ui/ui_smoke.webp',
+    horn: 'ui/ui_horn.webp', bomb: 'ui/ui_bomb.webp', banner: 'ui/ui_banner.webp',
+    gold: 'ui/ui_gold.webp', campfire: 'ui/ui_campfire.webp'
+  };
 
   /* ---------- 배경 · 아트 ---------- */
   DATA.backgrounds = ['bg_title', 'bg_tavern', 'bg_camp', 'bg_forest', 'bg_field', 'bg_indoor', 'bg_swamp', 'bg_mine', 'bg_library', 'bg_lab', 'bg_tomb', 'bg_ruins'];
@@ -309,17 +321,32 @@
   DATA.traitMap = {};
   DATA.traits.forEach(function (t) { DATA.traitMap[t.id] = t; });
 
-  /* ---------- 사이드라인 아이템 4종 (3초 쿨다운, 전투 중 제3자 개입) ---------- */
+  /* ---------- 사이드라인 4칸 (v2.1.0 — 스턴 부적 삭제!) ----------
+   *  1 치유 물약(heal)  · 2 해독 물약(antidote) · 3 연막탄(smoke) — 3초 쿨다운 · 충전식
+   *  4 유틸리티 도구(utility) — 시간 쿨다운 없음! 파티원 행동마다 게이지 1칸 충전(6칸 = 100%)
+   */
+  DATA.UTILITY_CHARGE_MAX = 6;
   DATA.sideItems = [
-    { id: 'potion', name: '치유 물약', icon: 'item_potion', cost: 6, cd: 3000, desc: '가장 다친 아군을 최대HP 35% + 10 회복.' },
-    { id: 'firebomb', name: '화염 폭탄', icon: 'item_firebomb', cost: 7, cd: 3000, desc: '적 전체에 피해를 주고 3초 화염(재생 차단)을 입힌다.' },
-    { id: 'smoke', name: '연막탄', icon: 'item_smoke', cost: 6, cd: 3000, desc: '아군 전원에게 다음 피격 1회 무효(회피)를 부여.' },
-    { id: 'stun', name: '스턴 부적', icon: 'item_stun', cost: 7, cd: 3000, desc: '선두 적(보스 포함)을 1.2초 기절시킨다.' }
+    { id: 'heal', slot: 1, name: '치유 물약', short: '치유', icon: 'ui_heal', art: 'ui/ui_heal.webp', cost: 6, cd: 3000, charge: false, color: '#ff4f8b', desc: '가장 다친 아군을 즉시 최대HP 35% + 10 회복.' },
+    { id: 'antidote', slot: 2, name: '해독 물약', short: '해독', icon: 'ui_antidote', art: 'ui/ui_antidote.webp', cost: 6, cd: 3000, charge: false, color: '#2ee6b6', desc: '아군 전체의 독·화상·기절 등 상태이상을 즉시 정화하고 소량 회복. 상태이상이 없어도 회복약으로 쓸 수 있다.' },
+    { id: 'smoke', slot: 3, name: '연막탄', short: '연막', icon: 'ui_smoke', art: 'ui/ui_smoke.webp', cost: 6, cd: 3000, charge: false, color: '#b06bff', desc: '아군 전체에게 다음 피격 1회 무효(회피)를 부여.' },
+    { id: 'utility', slot: 4, name: '유틸리티 도구', short: '뿔피리', icon: 'ui_horn', art: 'ui/ui_horn.webp', cost: 0, cd: 0, charge: true, color: '#ffd23f', desc: '파티원이 행동할 때마다 1칸씩 충전되는 행동 충전식 도구. 6/6 완충되면 빛나며 터치해 즉시 발동한다. 캠프에서 도구를 교체할 수 있다.' }
   ];
   DATA.sideItemMap = {};
   DATA.sideItems.forEach(function (s) { DATA.sideItemMap[s.id] = s; });
   DATA.ITEM_CD = 3000;
   DATA.ITEM_MAX = 5;
+
+  /* ---------- 유틸리티 도구 3종 (행동 충전식 · 캠프/상점에서 교체) ---------- */
+  DATA.utilityTools = [
+    { id: 'horn', name: '전투 뿔피리', short: '뿔피리', icon: 'ui_horn', art: 'ui/ui_horn.webp', cost: 0, color: '#ffd23f', desc: '아군 전체 공격력 +30% 와 행동 속도 +25%(6초). 시안·골드 함성 파동이 퍼진다.' },
+    { id: 'firebomb', name: '화염병', short: '화염병', icon: 'ui_bomb', art: 'ui/ui_bomb.webp', cost: 7, color: '#ff8a1e', desc: '적 전체에 화염 피해를 주고 3초 화염(재생 차단)을 입힌다.' },
+    { id: 'banner', name: '수호 깃발', short: '수호', icon: 'ui_banner', art: 'ui/ui_banner.webp', cost: 7, color: '#35e0ff', desc: '아군 전체에게 최대HP 25%의 쉴드를 부여한다.' }
+  ];
+  DATA.utilityToolMap = {};
+  DATA.utilityTools.forEach(function (t) { DATA.utilityToolMap[t.id] = t; });
+  DATA.DEFAULT_UTILITY = 'horn';
+  DATA.UTILITY_HORN_MS = 6000;
 
   /* ---------- 몬스터 47종 (m_*.webp 47장 1:1) ----------
    * acts: 등장 액트 / boss: 보스 / rare: 희귀 난입·보스
@@ -479,7 +506,8 @@
   DATA.balance = {
     starterJobs: 2,
     starterGold: 12,
-    starterItems: { potion: 1, firebomb: 1, smoke: 1, stun: 1 },
+    starterItems: { heal: 1, antidote: 1, smoke: 1 },
+    utilityCharge: 6,
     rerollCost: 2,
     sellGold: 3,
     shopCards: 4,

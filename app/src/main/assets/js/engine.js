@@ -1,5 +1,6 @@
 /*
- * 리틀 포켓 판타지 v2.0.0 — 카드형 오토배틀러 엔진 (순수 로직 · DOM 없음 · Node 테스트 가능)
+ * 리틀 포켓 판타지 v2.1.0 — 카드형 오토배틀러 엔진 (순수 로직 · DOM 없음 · Node 테스트 가능)
+ * 사이드라인 4칸: 치유 물약 · 해독 물약 · 연막탄(3초 쿨다운) + 유틸리티 도구(행동 충전식 6칸)
  * createEngine(DATA, {rnd, now}) → engine
  */
 (function (root, factory) {
@@ -29,6 +30,9 @@
 
     var B_ = DATA.balance;
     var ITEM_MAX = DATA.ITEM_MAX || 5;
+    var UTIL_MAX = DATA.UTILITY_CHARGE_MAX || B_.utilityCharge || 6;
+    var UTIL = DATA.utilityToolMap || {};
+    var DEFAULT_UTIL = DATA.DEFAULT_UTILITY || 'horn';
     var JOB = DATA.jobMap;
     var RELIC = DATA.relicMap;
     var TRINKET = DATA.trinketMap;
@@ -76,11 +80,13 @@
 
     function newRun(meta) {
       var st = {
-        v: 2, phase: 'camp', act: 1, wave: 1, totalWave: 1,
+        v: 3, phase: 'camp', act: 1, wave: 1, totalWave: 1,
         gold: B_.starterGold,
         party: [null, null, null, null],
         relics: [],
         items: clone(B_.starterItems),
+        utilityTool: DEFAULT_UTIL,
+        utilityOwned: [DEFAULT_UTIL],
         families: [],
         bonusAtk: 0, ledgerAtk: 0, goldSpentTotal: 0, ledgerTriggered: 0,
         shop: { cards: [], rerollCount: 0 },
@@ -93,6 +99,23 @@
       var starters = pickN(DATA.starterPool, B_.starterJobs);
       starters.forEach(function (id) { addUnit(st, id); });
       rollShop(st);
+      return st;
+    }
+
+    // v2.0.0 저장본 호환: 스턴 부적·화염 폭탄 제거, 해독 물약 추가, 유틸리티 도구 기본값 보정
+    function ensureRun(st) {
+      if (!st) return st;
+      if (!st.items || typeof st.items !== 'object') st.items = {};
+      // 3초 쿨다운 소모품 3종 (치유 · 해독 · 연막)
+      ['heal', 'antidote', 'smoke'].forEach(function (k) {
+        if (typeof st.items[k] !== 'number') st.items[k] = 0;
+      });
+      delete st.items.potion; delete st.items.firebomb; delete st.items.stun;
+      if (!st.utilityOwned || !st.utilityOwned.length) st.utilityOwned = [DEFAULT_UTIL];
+      st.utilityOwned = st.utilityOwned.filter(function (id) { return !!UTIL[id]; });
+      if (st.utilityOwned.indexOf(DEFAULT_UTIL) < 0) st.utilityOwned.unshift(DEFAULT_UTIL);
+      if (!st.utilityTool || !UTIL[st.utilityTool] || st.utilityOwned.indexOf(st.utilityTool) < 0) st.utilityTool = DEFAULT_UTIL;
+      if (st.battle) st.battle = null;
       return st;
     }
 
@@ -216,8 +239,7 @@
       var stats = unitStats(st, slot);
       u.hp = stats ? stats.maxHp : job.hp;
       return u;
-    }
-    function findUnitSlot(st, uid) {
+    }    function findUnitSlot(st, uid) {
       for (var i = 0; i < 4; i++) if (st.party[i] && st.party[i].uid === uid) return i;
       return -1;
     }
@@ -312,6 +334,7 @@
     function buyItem(st, itemId) {
       if (st.phase !== 'camp') return { ok: false, reason: 'phase' };
       var def = SIDE[itemId]; if (!def) return { ok: false, reason: 'unknown' };
+      if (def.charge) return { ok: false, reason: 'not_buyable' }; // 유틸리티 도구 칸은 장착 도구(equipUtility)로만 교체
       var cur = st.items[itemId] || 0;
       if (cur >= ITEM_MAX) return { ok: false, reason: 'full' };
       if (st.gold < def.cost) return { ok: false, reason: 'gold' };
@@ -507,6 +530,8 @@
         over: false, won: null, settled: false,
         relicGuard: 0, relicChain: 0, relicCount: 0,
         summonSeq: 0, lanternUsed: false, itemReady: {},
+        utility: { charge: 0, max: UTIL_MAX, ready: false },
+        buffs: [],
         goldEarned: 0, kills: 0, familyCounts: {}, encounter: enc.map(function (e) { return e.monsterId; })
       };
       b.familyCounts = familyCounts(st);
@@ -1045,8 +1070,10 @@
       if (!target || !target.alive) return;
       u.ab.attackCount = (u.ab.attackCount || 0) + 1;
       var count = u.ab.attackCount;
+      // 유틸리티 도구 게이지: 파티원(아군 비소환수)의 행동마다 1칸 충전 (반격·추가타 제외)
+      if (u.side === 'ally' && !opts.isExtra && !u.summon && !u.isTurret) addUtilityCharge(B, 1);
 
-      emit(B, { type: 'attack', uid: u.uid, side: u.side, slot: u.slot, target: target.uid, targetSide: target.side, targetSlot: target.slot, jobId: u.jobId, name: u.name, boss: u.isBoss });
+      emit(B, { type: 'attack', uid: u.uid, side: u.side, slot: u.slot, target: target.uid, targetSide: target.side, targetSlot: target.slot, jobId: u.jobId, name: u.name, boss: u.isBoss, ab: u.abCode || null });
 
       /* ---------- 적 능력 ---------- */
       if (u.side === 'enemy') {
@@ -1342,6 +1369,7 @@
     function stepBattle(st, b, dt) {
       b.t += dt;
       var snapshot = b.units.filter(function (u) { return u.alive; });
+      tickBuffs(b);
       for (var i = 0; i < snapshot.length && !b.over; i++) {
         var u = snapshot[i];
         if (!u.alive) continue;
@@ -1380,7 +1408,7 @@
     }
 
     /* =========================================================
-     * 사이드라인 아이템
+     * 사이드라인 4칸 — 치유/해독/연막(3초 쿨다운) + 유틸리티 도구(행동 충전식)
      * ========================================================= */
     function hasCookAlive(b) {
       return b.units.some(function (u) { return u.side === 'ally' && u.alive && u.jobId === 'cook'; });
@@ -1389,20 +1417,95 @@
       var b = st.battle;
       return b ? (b.itemReady[itemId] || 0) : 0;
     }
+    function utilityToolDef(st) {
+      var id = (st && st.utilityTool) || DEFAULT_UTIL;
+      return UTIL[id] || UTIL[DEFAULT_UTIL] || { id: DEFAULT_UTIL, name: '전투 뿔피리', short: '뿔피리', icon: 'ui_horn', art: 'ui/ui_horn.webp' };
+    }
+    function utilityInfo(st) {
+      var b = st && st.battle;
+      var def = utilityToolDef(st);
+      var charge = b && b.utility ? b.utility.charge : 0;
+      var max = b && b.utility ? b.utility.max : UTIL_MAX;
+      return { tool: def.id, def: def, charge: charge, max: max, pct: Math.round(charge / max * 100), ready: charge >= max };
+    }
     function itemCooldownInfo(st) {
       var out = {};
       var b = st.battle;
       DATA.sideItems.forEach(function (it) {
+        if (it.charge) {
+          var ui = utilityInfo(st);
+          out[it.id] = { charges: 1, charge: ui.charge, max: ui.max, pct: ui.pct, remain: 0, cd: it.cd || 0, ready: ui.ready, charged: true, tool: ui.tool };
+          return;
+        }
         var readyAt = b ? (b.itemReady[it.id] || 0) : 0;
         var remain = b ? Math.max(0, readyAt - b.t) : 0;
         out[it.id] = { charges: st.items[it.id] || 0, remain: remain, cd: it.cd, ready: remain <= 0 };
       });
       return out;
     }
+    // 파티원(아군 비소환수)이 행동할 때마다 유틸리티 게이지 +1칸
+    function addUtilityCharge(B, n) {
+      if (!B.utility || B.over) return;
+      var was = B.utility.charge;
+      var now = Math.min(B.utility.max, was + (n || 1));
+      if (now === was) return;
+      B.utility.charge = now;
+      B.utility.ready = now >= B.utility.max;
+      emit(B, { type: 'utilityCharge', charge: now, max: B.utility.max, ready: B.utility.ready });
+      if (B.utility.ready && !B.utility.readyAnnounced) {
+        B.utility.readyAnnounced = true;
+        emit(B, { type: 'utilityReady', tool: utilityToolDef(B.state).id, name: utilityToolDef(B.state).name });
+      }
+    }
+    function tickBuffs(B) {
+      if (!B.buffs || !B.buffs.length) return;
+      for (var i = B.buffs.length - 1; i >= 0; i--) {
+        var bf = B.buffs[i];
+        if (B.t >= bf.until) {
+          (bf.units || []).forEach(function (u) {
+            if (typeof bf.atk === 'number') u.atkBonus = Math.max(0, (u.atkBonus || 0) - bf.atk);
+            if (typeof bf.spd === 'number') u.spdBonus = Math.max(0, (u.spdBonus || 0) - bf.spd);
+          });
+          B.buffs.splice(i, 1);
+          emit(B, { type: 'buffEnd', id: bf.id });
+        }
+      }
+    }
+    function cleanseAll(B, u) {
+      if (!u) return;
+      u.burnUntil = 0; u.burnDps = 0; u.poisonUntil = 0; u.poisonDps = 0;
+      if (B && B.t < u.stunUntil) u.stunUntil = B.t; // 기절도 즉시 해제
+      emit(B, { type: 'cleanse', uid: u.uid, side: u.side, slot: u.slot });
+    }
     function useItem(st, itemId) {
       var b = st.battle;
       if (!b || b.over || st.phase !== 'battle') return { ok: false, reason: 'no_battle' };
       var def = SIDE[itemId]; if (!def) return { ok: false, reason: 'unknown' };
+      /* ---------- 4번 칸: 유틸리티 도구 (행동 충전식 · 시간 쿨다운 없음) ---------- */
+      if (def.charge || itemId === 'utility') {
+        var ui = utilityInfo(st);
+        if (ui.charge < ui.max) return { ok: false, reason: 'charging', charge: ui.charge, max: ui.max, remain: ui.max - ui.charge };
+        var tool = ui.def;
+        b.utility.charge = 0; b.utility.ready = false; b.utility.readyAnnounced = false;
+        b.relicGuard = 0; b.relicChain = 0;
+        emit(b, { type: 'item', id: 'utility', tool: tool.id, name: tool.name, short: tool.short, icon: tool.icon, cd: 0 });
+        if (tool.id === 'horn') {
+          var as = aliveAllies(b);
+          as.forEach(function (a) { a.atkBonus += 0.30; a.spdBonus += 0.25; });
+          b.buffs.push({ id: 'horn', until: b.t + (DATA.UTILITY_HORN_MS || 6000), units: as, atk: 0.30, spd: 0.25 });
+          emit(b, { type: 'shout', tool: 'horn', name: tool.name, units: as.map(function (a) { return a.uid; }) });
+        } else if (tool.id === 'firebomb') {
+          var dmgU = 14 + (st.act - 1) * 6;
+          aliveEnemies(b).forEach(function (e) {
+            damageUnit(b, null, e, dmgU, { element: 'fire' });
+            applyStatus(b, e, 'burn', 3000, 5); blockRegen(e);
+          });
+        } else if (tool.id === 'banner') {
+          aliveAllies(b).forEach(function (a) { shieldUnit(b, a, a.maxHp * 0.25); });
+        }
+        return { ok: true, tool: tool.id, charge: 0, max: b.utility.max, cd: 0 };
+      }
+      /* ---------- 1~3번 칸: 3초 쿨다운 소모품 ---------- */
       if ((st.items[itemId] || 0) <= 0) return { ok: false, reason: 'empty' };
       var readyAt = b.itemReady[itemId] || 0;
       if (b.t < readyAt) return { ok: false, reason: 'cooldown', remain: readyAt - b.t };
@@ -1410,23 +1513,33 @@
       var cd = Math.round(def.cd * (hasCookAlive(b) ? 0.75 : 1));
       b.itemReady[itemId] = b.t + cd;
       b.relicGuard = 0; b.relicChain = 0;
-      emit(b, { type: 'item', id: itemId, name: def.name, icon: def.icon, cd: cd });
-      if (itemId === 'potion') {
+      emit(b, { type: 'item', id: itemId, name: def.name, short: def.short, icon: def.icon, cd: cd });
+      if (itemId === 'heal') {
         var low = lowestAlly(b);
         if (low) healUnit(b, null, low, low.maxHp * 0.35 + 10);
-      } else if (itemId === 'firebomb') {
-        var dmg = 14 + (st.act - 1) * 6;
-        aliveEnemies(b).forEach(function (e) {
-          damageUnit(b, null, e, dmg, { element: 'fire' });
-          applyStatus(b, e, 'burn', 3000, 5); blockRegen(e);
+      } else if (itemId === 'antidote') {
+        // 아군 전체 상태이상 정화 + 소량 회복 (상태이상이 없어도 사용 가능)
+        aliveAllAllies(b).forEach(function (a) {
+          cleanseAll(b, a);
+          healUnit(b, null, a, a.maxHp * 0.08 + 6, { noRelic: true });
         });
       } else if (itemId === 'smoke') {
-        aliveAllies(b).forEach(function (a) { a.evades = Math.max(a.evades || 0, 1); emit(b, { type: 'status', uid: a.uid, kind: 'evade', ms: 0 }); });
-      } else if (itemId === 'stun') {
-        var es = aliveEnemies(b);
-        if (es.length) { applyStatus(b, es[0], 'stun', 1200); emit(b, { type: 'skill', uid: es[0].uid, name: '기절' }); }
+        aliveAllAllies(b).forEach(function (a) { a.evades = Math.max(a.evades || 0, 1); emit(b, { type: 'status', uid: a.uid, kind: 'evade', ms: 0 }); });
       }
       return { ok: true, cd: cd };
+    }
+    // 캠프/상점: 유틸리티 도구 교체 (미보유 도구는 골드로 구매 후 장착)
+    function equipUtility(st, toolId) {
+      if (st.phase !== 'camp') return { ok: false, reason: 'phase' };
+      var def = UTIL[toolId]; if (!def) return { ok: false, reason: 'unknown' };
+      if (!st.utilityOwned) st.utilityOwned = [DEFAULT_UTIL];
+      if (st.utilityOwned.indexOf(toolId) >= 0) { st.utilityTool = toolId; return { ok: true, tool: toolId, purchased: false, cost: 0 }; }
+      if (st.gold < (def.cost || 0)) return { ok: false, reason: 'gold' };
+      st.gold -= (def.cost || 0);
+      applySpendGold(st, def.cost || 0);
+      st.utilityOwned.push(toolId);
+      st.utilityTool = toolId;
+      return { ok: true, tool: toolId, purchased: true, cost: def.cost || 0 };
     }
 
     /* =========================================================
@@ -1646,7 +1759,7 @@
           break;
         }
         case 'items': {
-          var ids = ['potion', 'firebomb', 'smoke', 'stun'];
+          var ids = ['heal', 'antidote', 'smoke'];
           for (var i = 0; i < 3; i++) {
             var id = pick(ids);
             if ((st.items[id] || 0) < ITEM_MAX) { st.items[id] = (st.items[id] || 0) + 1; res.item = id; }
@@ -1655,7 +1768,7 @@
         }
         case 'mimicChest': {
           if (chance(0.62)) { st.gold += 8; res.gold = 8; }
-          else { st.gold += 1; st.items.potion = Math.min(ITEM_MAX, (st.items.potion || 0) + 1); res.gold = 1; res.trap = true; }
+          else { st.gold += 1; st.items.heal = Math.min(ITEM_MAX, (st.items.heal || 0) + 1); res.gold = 1; res.trap = true; }
           break;
         }
         case 'gold3': st.gold += 3; res.gold = 3; break;
@@ -1665,7 +1778,7 @@
             var un = st.party[s];
             if (un) { var stt = unitStats(st, s); un.hp = stt.maxHp; }
           }
-          var addId = pick(['potion', 'firebomb', 'smoke', 'stun']);
+          var addId = pick(['heal', 'antidote', 'smoke']);
           if ((st.items[addId] || 0) < ITEM_MAX) st.items[addId] = (st.items[addId] || 0) + 1;
           res.item = addId;
           break;
@@ -1682,7 +1795,7 @@
      * 공개 API
      * ========================================================= */
     return {
-      newMeta: newMeta, ensureMeta: ensureMeta, newRun: newRun, clone: clone,
+      newMeta: newMeta, ensureMeta: ensureMeta, ensureRun: ensureRun, newRun: newRun, clone: clone,
       addUnit: addUnit, unitStats: unitStats, adjInfo: adjInfo, slotSynergy: slotSynergy,
       familyCounts: familyCounts, partySize: partySize, emptySlot: emptySlot, findUnitSlot: findUnitSlot,
       rollShop: rollShop, rerollShop: rerollShop, rerollCost: rerollCost, shopCardCount: shopCardCount,
@@ -1691,6 +1804,7 @@
       buildEncounter: buildEncounter, scaleFor: scaleFor, normalPool: normalPool, actDef: actDef,
       startBattle: startBattle, tickBattle: tickBattle, drainEvents: drainEvents,
       useItem: useItem, itemCooldownInfo: itemCooldownInfo,
+      utilityInfo: utilityInfo, utilityToolDef: utilityToolDef, equipUtility: equipUtility, addUtilityCharge: addUtilityCharge,
       pickReward: pickReward, pickTrinket: pickTrinket, attachTrinket: attachTrinket, skipTrinket: skipTrinket,
       chooseEvent: chooseEvent, advanceWave: advanceWave, enterCamp: enterCamp,
       victoryGold: victoryGold, grantSilver: grantSilver, grantGold: grantGold,
